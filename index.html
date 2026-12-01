@@ -5301,17 +5301,24 @@
             const v = s.rates[di][ti];
             return (v === null || v === undefined) ? null : v;
         }
+        const _anaFullLoading = {};
         async function loadAnaCurve(type, force) {
-            if (!force && anaStores[type] && anaStores[type].dates && anaStores[type].dates.length) return anaStores[type];
+            const cur = anaStores[type];
+            if (cur && cur.dates && cur.dates.length && (cur.full || !force)) return cur;
+            // in-flight 去重：同一文件并发只发一次请求
+            if (_anaFullLoading[type]) return _anaFullLoading[type];
             // 必须含 dates/terms/rows：截断的坏文件（仅 dates）会被判为非空、在 d.rows[...] 处崩溃
             const validate = o => o && o.dates && o.dates.length > 0 && o.terms && o.terms.length > 0 && o.rows && o.rows.length > 0;
-            try {
-                const d = await tryLoadAny([bondFiles[type], rawUrl(bondFiles[type])], validate);
-                if (!d) return null;
-                const store = { dates: d.dates, terms: d.terms, rates: d.rows, latestDate: d.dates[d.dates.length - 1], latestRates: d.rows[d.rows.length - 1], allTerms: d.terms };
-                anaStores[type] = store;
-                return store;
-            } catch (e) { console.error('加载' + ANA_LABELS[type] + '失败', e); return null; }
+            _anaFullLoading[type] = (async () => {
+                try {
+                    const d = await tryLoadAny([bondFiles[type], rawUrl(bondFiles[type])], validate);
+                    if (!d) return null;
+                    const store = { dates: d.dates, terms: d.terms, rates: d.rows, latestDate: d.dates[d.dates.length - 1], latestRates: d.rows[d.rows.length - 1], allTerms: d.terms, full: true };
+                    anaStores[type] = store;
+                    return store;
+                } catch (e) { console.error('加载' + ANA_LABELS[type] + '失败', e); return null; }
+            })();
+            try { return await _anaFullLoading[type]; } finally { delete _anaFullLoading[type]; }
         }
         // 先加载近期切片（~400KB/4 个，秒开），立即出图；全量在后台加载
         async function loadAnaRecent() {
@@ -5321,7 +5328,7 @@
                 try {
                     const d = await tryLoadAny([bondFilesRecent[type], rawUrl(bondFilesRecent[type])], validate);
                     if (!d) return null;
-                    const store = { dates: d.dates, terms: d.terms, rates: d.rows, latestDate: d.dates[d.dates.length - 1], latestRates: d.rows[d.rows.length - 1], allTerms: d.terms };
+                    const store = { dates: d.dates, terms: d.terms, rates: d.rows, latestDate: d.dates[d.dates.length - 1], latestRates: d.rows[d.rows.length - 1], allTerms: d.terms, full: false };
                     anaStores[type] = store;
                     return store;
                 } catch (e) { console.error('加载近期' + ANA_LABELS[type] + '失败', e); return null; }
@@ -5541,6 +5548,17 @@
             document.getElementById('anaTermFootnote').textContent = `10Y−1Y / 30Y−10Y / 5Y−1Y（${govLabel}）+ 自定义；虚线为所选基准日`;
             document.getElementById('anaSpreadHint').textContent = `税收溢价 = ${cdbLabel} − ${govLabel}（bp）｜ 期限利差 = ${govLabel}两期限之差（bp）｜ 信用利差 = 企业债AAA − ${cdbLabel}（bp）｜ MA250≈约1年，MA750≈近3年，MA2500≈约10年；指标均以所选基准日为「最新日」`;
             if (!gs || !cs) return;
+            // 全量/近期切片标记：分位、长均线、全历史统计、倒挂天数必须基于全量，否则会算错
+            // （近期切片约249天，信用利差等在短窗口内分位可能严重偏离全历史，用户口径 2026-12-01）
+            const aaaKey = isYtm ? 'aaa10_ytm' : 'aaa10_spot';
+            const fullOk = gs.full !== false && cs.full !== false && (!anaStores[aaaKey] || anaStores[aaaKey].full !== false);
+            if (!fullOk) {
+                // 后台补拉全量，完成后若仍在利差分析页则自动重渲染（自愈，不依赖首次后台加载）
+                const needFull = [gsKey, csKey, aaaKey].filter(k => anaStores[k] && anaStores[k].full === false);
+                Promise.all(needFull.map(k => loadAnaCurve(k, true))).then(() => {
+                    if (currentAnalysisView === 'spread' && document.getElementById('viewAnalysis').style.display !== 'none') renderAnaSpread();
+                }).catch(e => console.warn('利差分析全量补拉失败', e));
+            }
             const tiG = t => gs.terms.indexOf(t);
             const tiC = t => cs.terms.indexOf(t);
             const t10G = tiG('10Y'), t9G = tiG('9Y'), t1G = tiG('1Y'), t5G = tiG('5Y'), t30G = tiG('30Y');
@@ -5644,8 +5662,9 @@
             const anchorDateTerm = aiT >= 0 ? s101[aiT][0] : null;
             const latestOf = arr => { const ai = anchorIndex(arr, selDate); return ai >= 0 ? arr[ai][1] : null; };
             const ma250Of = arr => { const ai = anchorIndex(arr, selDate); return ai >= 0 ? windowMean(arr, ai, 250) : null; };
-            // 截至基准日的全周期特征：区间 = [起点, 基准日]
+            // 截至基准日的全周期特征：区间 = [起点, 基准日]；须基于全量数据
             const statOver = (arr, fn) => {
+                if (!fullOk) return null;
                 const ai = anchorIndex(arr, selDate); if (ai < 0) return null;
                 const v = arr.slice(0, ai + 1).map(p => p[1]).filter(x => x != null && isFinite(x));
                 return v.length ? fn(v) : null;
@@ -5655,6 +5674,7 @@
             const maxOf = a => Math.max(...a);
             // ---- 利差全景仪表盘：当前值/MA/历史分位 聚合 ----
             const pctlOf = (arr) => {
+                if (!fullOk) return null;
                 const ai = anchorIndex(arr, selDate);
                 if (ai < 0) return null;
                 const cur = arr[ai][1];
@@ -5668,7 +5688,7 @@
                     name,
                     latest: ai >= 0 ? arr[ai][1] : null,
                     ma250: ai >= 0 ? windowMean(arr, ai, 250) : null,
-                    ma750: ai >= 0 ? windowMean(arr, ai, 750) : null,
+                    ma750: fullOk && ai >= 0 ? windowMean(arr, ai, 750) : null,
                     pct: pctlOf(arr)
                 };
             };
@@ -5703,7 +5723,7 @@
                         `</div>`;
                 });
                 document.getElementById('anaPanoGrid').innerHTML = ph;
-                document.getElementById('anaPanoAnchor').textContent = '基准日 ' + (anchorDateTerm || selDate);
+                document.getElementById('anaPanoAnchor').textContent = '基准日 ' + (anchorDateTerm || selDate) + (fullOk ? '' : ' · 分位待全量');
             };
             const legendNames = ['10Y−1Y', '30Y−10Y', '5Y−1Y'].concat(customSpreads.map(s => s.name));
             drawAnaChart('anaTermChart', {
@@ -5735,20 +5755,21 @@
             const ma20s = aiSh >= 0 ? windowMean(s101, aiSh, 20) : null;
             const ma250s = aiSh >= 0 ? windowMean(s101, aiSh, 250) : null;
             const flatRate = (ma20s != null && ma250s != null) ? +(ma20s - ma250s).toFixed(1) : null;
-            let invDays = 0, lastInv = null;
-            const uptoSh = aiSh >= 0 ? aiSh : s101.length - 1;
-            for (let i = 0; i <= uptoSh; i++) { if (s101[i][1] < 0) { invDays++; lastInv = s101[i][0]; } }
+            let invDays = fullOk ? 0 : null, lastInv = null;
+            if (fullOk) {
+                const uptoSh = aiSh >= 0 ? aiSh : s101.length - 1;
+                for (let i = 0; i <= uptoSh; i++) { if (s101[i][1] < 0) { invDays++; lastInv = s101[i][0]; } }
+            }
             const invFlag = cur101 != null && cur101 < 0;
             document.getElementById('anaShapeStrip').innerHTML =
                 `<div class="form-cell"><div class="fc-label">10Y−1Y 当前</div><div class="fc-val ${invFlag ? 'fc-flag-inverted' : ''}">${fmtBp(cur101)}</div><div class="fc-note">${invFlag ? '⚠ 收益率曲线倒挂' : '曲线形态正常'}</div></div>` +
                 `<div class="form-cell"><div class="fc-label">30Y−10Y 当前</div><div class="fc-val ${cur3010s != null && cur3010s < 0 ? 'fc-flag-inverted' : ''}">${fmtBp(cur3010s)}</div><div class="fc-note">${cur3010s != null && cur3010s < 0 ? '⚠ 超长端倒挂' : '超长端溢价'}</div></div>` +
                 `<div class="form-cell"><div class="fc-label">平坦化速率（20日 − 250日均值）</div><div class="fc-val ${flatRate != null && flatRate < 0 ? 'fc-flag-inverted' : ''}">${flatRate == null ? '—' : (flatRate > 0 ? '+' : '') + flatRate.toFixed(1) + ' bp'}</div><div class="fc-note">${flatRate == null ? '—' : (flatRate < 0 ? '近期趋于平坦' : '近期趋于陡峭')}</div></div>` +
-                `<div class="form-cell"><div class="fc-label">历史倒挂天数（10Y−1Y<0）</div><div class="fc-val">${invDays}</div><div class="fc-note">${invDays > 0 ? '最近一次 ' + lastInv : '历史上从未倒挂'}</div></div>`;
+                `<div class="form-cell"><div class="fc-label">历史倒挂天数（10Y−1Y<0）</div><div class="fc-val">${invDays == null ? '—' : invDays}</div><div class="fc-note">${invDays == null ? '全量数据加载中…' : (invDays > 0 ? '最近一次 ' + lastInv : '历史上从未倒挂')}</div></div>`;
 
             // ---- 信用利差（企业债AAA 10Y − 国开 10Y，bp）----
             document.getElementById('anaCreditSubtitle').textContent = `③ 信用利差（企业债AAA − ${cdbLabel}，bp）`;
             document.getElementById('anaCreditFootnote').textContent = `10Y 信用利差 = 中债企业债收益率曲线(AAA) 10Y − 国开债 10Y（${cdbLabel}）；虚线为所选基准日`;
-            const aaaKey = isYtm ? 'aaa10_ytm' : 'aaa10_spot';
             const aaa = anaStores[aaaKey];
             if (!aaa) {
                 // 懒加载：AAA 10Y 数据到达后重渲染（loadAnaCurve 内部有缓存，不会死循环）
@@ -5769,12 +5790,14 @@
             }
             const aiCr = anchorIndex(credit, selDate);
             const latestCr = aiCr >= 0 ? credit[aiCr][1] : null;
-            const ma2500Cr = aiCr >= 0 ? windowMean(credit, aiCr, 2500) : null;
-            const ma750Cr = aiCr >= 0 ? windowMean(credit, aiCr, 750) : null;
+            const ma2500Cr = fullOk && aiCr >= 0 ? windowMean(credit, aiCr, 2500) : null;
+            const ma750Cr = fullOk && aiCr >= 0 ? windowMean(credit, aiCr, 750) : null;
             const ma250Cr = aiCr >= 0 ? windowMean(credit, aiCr, 250) : null;
-            const avgCr = statOver(credit, avgOf), minCr = statOver(credit, minOf), maxCr = statOver(credit, maxOf);
+            // 全历史类统计（均值/最值/MA750/MA2500/分位）仅在全量数据下计算，近期切片下显示 — 待全量补拉后自动填充
+            const avgCr = fullOk ? statOver(credit, avgOf) : null, minCr = fullOk ? statOver(credit, minOf) : null, maxCr = fullOk ? statOver(credit, maxOf) : null;
             // 历史分位：当前值在截至基准日的历史序列中的位置（%）
             const pctCr = (() => {
+                if (!fullOk) return null;
                 if (aiCr < 0 || latestCr == null) return null;
                 const vals = credit.slice(0, aiCr + 1).map(p => p[1]).filter(x => x != null && isFinite(x));
                 if (!vals.length) return null;
