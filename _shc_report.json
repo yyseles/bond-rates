@@ -1,15 +1,19 @@
 {
- "runAt": "2026-12-01 07:49:27",
+ "runAt": "2026-12-01 13:46:07",
  "mode": "incremental",
- "pagesFetched": 7,
- "itemsTotal": 70,
- "insFound": 0,
- "newBonds": [],
+ "pagesFetched": 8,
+ "itemsTotal": 80,
+ "insFound": 1,
+ "newBonds": [
+  "26民生保险资本补充债02"
+ ],
  "blocked": false,
  "errors": [],
- "fxItems": 30,
- "fxIns": 0,
- "fxInsTitles": [],
+ "fxItems": 40,
+ "fxIns": 1,
+ "fxInsTitles": [
+  "2026-12-01 民生人寿保险股份有限公司2026年资本补充债券（第二期）发行情况公告"
+ ],
  "ltItems": 40,
  "ltIns": 0,
  "ltInsTitles": []
