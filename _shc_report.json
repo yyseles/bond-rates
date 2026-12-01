@@ -1,12 +1,10 @@
 {
- "runAt": "2026-12-01 13:46:07",
+ "runAt": "2026-12-01 13:50:45",
  "mode": "incremental",
  "pagesFetched": 8,
  "itemsTotal": 80,
  "insFound": 1,
- "newBonds": [
-  "26民生保险资本补充债02"
- ],
+ "newBonds": [],
  "blocked": false,
  "errors": [],
  "fxItems": 40,
