@@ -1739,7 +1739,7 @@
 
         // GitHub Pages CDN 偶发返回截断/被缓存的坏文件（仅含 dates、缺 rows/terms）。
         // 统一加 raw.githubusercontent 作为稳定兜底源：任一源通过校验即采用，规避「白屏/reading '0'」。
-        const RAW_BASE = 'https://raw.githubusercontent.com/yyseles/bond-yield-curve/main/';
+        const RAW_BASE = 'https://raw.githubusercontent.com/yyseles/bond-rates/main/';
         const rawUrl = (f) => RAW_BASE + f;
         async function tryLoadAny(urls, validate) {
             for (const u of urls) {
@@ -4588,7 +4588,7 @@
         async function loadInsBonds() {
             const sources = [
                 'ins_bonds.json',
-                'https://raw.githubusercontent.com/yyseles/bond-yield-curve/main/ins_bonds.json'
+                'https://raw.githubusercontent.com/yyseles/bond-rates/main/ins_bonds.json'
             ];
             for (const src of sources) {
                 const parsed = await fetchJsonCached(src, o => o && o.bonds && o.bonds.length > 0);
@@ -5200,7 +5200,7 @@
 
             const DATA_SOURCES = [
                 'data.json',
-                'https://raw.githubusercontent.com/yyseles/bond-yield-curve/main/data.json'
+                'https://raw.githubusercontent.com/yyseles/bond-rates/main/data.json'
             ];
             let rawData = null, usedSource = '';
             for (const src of DATA_SOURCES) {
