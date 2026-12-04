@@ -3952,8 +3952,10 @@
             if (!data) return null;
             const text = buildReportText();
             const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-            // 重点数字加粗：下行x.xbp至x.xx% / 上升x.xbp / 持平
-            const emph = t => esc(t).replace(/((?:下行|上行|上升|下降|持平)[-0-9.]*bp(?:至[0-9.%]+)?)/g, '<b style="font-weight:700;">$1</b>');
+            // 重点数字着色加粗：下行/下降=绿，上行/上升=红
+            const emph = t => esc(t)
+                .replace(/((?:下行|下降)[-0-9.]*bp(?:至[0-9.%]+)?)/g, '<b style="font-weight:700;color:#1e8449;">$1</b>')
+                .replace(/((?:上行|上升)[-0-9.]*bp(?:至[0-9.%]+)?)/g, '<b style="font-weight:700;color:#c0392b;">$1</b>');
             const v = x => (x !== null && x !== undefined && isFinite(x)) ? x.toFixed(4) : '—';
             const dc = d => d === null ? '#94a3b8' : (d > 0.001 ? '#c0392b' : (d < -0.001 ? '#1e8449' : '#64748b'));
             const dspan = (a, b) => { const d = safeDiffBp(a, b); return d === null ? '<span style="color:#94a3b8;">—</span>' : `<span style="color:${dc(d)};font-weight:600;">${d > 0.001 ? '↑' : (d < -0.001 ? '↓' : '')}${(d > 0 ? '+' : '') + d.toFixed(1)}</span>`; };
