@@ -3990,10 +3990,21 @@
                 const bg = row.isActual ? 'background:#eaf1fd;' : (isYE ? 'background:#fdf6e3;' : zebra(i));
                 const fw = row.isActual || isYE ? 'font-weight:700;' : '';
                 const mark = row.isActual ? '（当前）' : (isYE ? '（年末）' : '');
+                const prev = i > 0 ? fcRows[i - 1] : null;
                 t2 += `<tr style="${bg}"><td style="${tdL}${fw}">${row.date}${mark}</td>`;
                 for (const k of REPORT_FC_KEYS) {
                     const val = reportRateAt(row.rates, k);
-                    t2 += `<td style="${tdB}${fw}">${val !== null && val !== undefined ? val.toFixed(4) : '—'}</td>`;
+                    let diffHtml = '';
+                    if (val !== null && val !== undefined && prev) {
+                        const pv = reportRateAt(prev.rates, k);
+                        const d = safeDiffBp(val, pv);
+                        if (d !== null) {
+                            const c = d > 0.001 ? '#c0392b' : (d < -0.001 ? '#1e8449' : '#64748b');
+                            const arrow = d > 0.001 ? '↑' : (d < -0.001 ? '↓' : '');
+                            diffHtml = ` <span style="color:${c};font-size:11px;font-weight:600;">${arrow}${Math.abs(d).toFixed(1)}</span>`;
+                        }
+                    }
+                    t2 += `<td style="${tdB}${fw}">${val !== null && val !== undefined ? val.toFixed(4) + diffHtml : '—'}</td>`;
                 }
                 t2 += '</tr>';
             });
