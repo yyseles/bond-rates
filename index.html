@@ -560,9 +560,13 @@
         .report-fold .report-body { padding: 14px 18px 16px; }
         .report-actions { display: flex; gap: 10px; margin-bottom: 12px; }
         .report-fold #reportTextBox { background: #f8fafc; border: 1px solid #e8eef5; border-radius: 10px; padding: 14px 18px; font-size: 13.5px; line-height: 1.9; color: #1a2b44; white-space: pre-wrap; font-family: inherit; }
-        .report-tables { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; margin-top: 14px; align-items: start; }
+        .report-tables { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; align-items: start; }
         .report-half { min-width: 0; border: 1px solid #e8eef5; border-radius: 10px; overflow: hidden; }
         .report-half-title { font-size: 13px; font-weight: 700; color: #1a2b44; padding: 8px 12px; background: #f4f8fd; border-bottom: 1px solid #e8eef5; }
+        /* 月报表格紧凑化 */
+        .report-fold .table-wrap th { padding: 4px 5px; font-size: 11px; }
+        .report-fold .table-wrap td { padding: 3px 5px; font-size: 12px; }
+        .report-fold .table-wrap .diff-col { font-size: 10.5px; }
         @media (max-width: 1100px) { .report-tables { grid-template-columns: 1fr; } }
         .ana-subtitle { font-size: 15px; font-weight: 600; color: #1a2b44; margin: 18px 0 10px; padding-left: 10px; border-left: 4px solid #2a5f8a; }
         .ana-panel .ana-chart { height: 320px; }
@@ -738,7 +742,7 @@
             </summary>
             <div class="report-body">
                 <div class="report-actions">
-                    <button class="btn-download" id="reportCopyBtn" style="font-size:12px;padding:5px 14px;">📋 一键复制月报（文字+表格）</button>
+                    <button class="btn-download" id="reportCopyBtn" style="font-size:12px;padding:5px 14px;">📋 复制月报图片（发群直接粘贴）</button>
                     <button class="btn-download" id="reportDownloadBtn" style="font-size:12px;padding:5px 14px;">📥 导出XLSX</button>
                 </div>
                 <div id="reportTextBox"></div>
@@ -1543,7 +1547,6 @@
 
                 <div class="footnote">税收溢价反映国开债相对国债的免税溢价；期限利差反映国债收益率曲线陡平；信用利差反映AAA信用债相对国开债的信用风险溢价。数据自 2008 起（早期长端可能缺失）。</div>
             </div>
-        </div>
 
         <!-- 地方政府债收益率曲线（独立页签） -->
         <div class="ana-panel" id="anaLocalgov" style="display:none;">
@@ -1597,6 +1600,7 @@
                 </div>
                 <div class="footnote">曲线自 2022-03 起 ｜ 每列独立着色（低→淡绿，中→淡黄，高→淡红）</div>
             </div>
+        </div>
         </div>
 
     <!-- ═══════════════════════════════════════════════
@@ -3593,6 +3597,8 @@
         const REPORT_KEYS = ['1Y', '5Y', '10Y', '15Y', '20Y', '30Y', '50Y', '1-10Y', '1-15Y', '1-20Y', '21-40Y'];
         const REPORT_LABELS = { '1Y': '1Y', '5Y': '5Y', '10Y': '10Y', '15Y': '15Y', '20Y': '20Y', '30Y': '30Y', '50Y': '50Y', '1-10Y': '1-10Y平均', '1-15Y': '1-15Y平均', '1-20Y': '1-20Y平均', '21-40Y': '21-40Y平均' };
         const REPORT_AVG_KEYS = new Set(['1-10Y', '1-15Y', '1-20Y', '21-40Y']);
+        // 预测表列示期限（紧凑）：去掉 1Y/5Y/15Y/30Y/50Y
+        const REPORT_FC_KEYS = ['10Y', '20Y', '1-10Y', '1-15Y', '1-20Y', '21-40Y'];
 
         // 统一取数：普通期限直接取，平均期限按区间均值
         function reportRateAt(ratesObj, k) {
@@ -3771,7 +3777,7 @@
             if (!thead || !tbody) return;
             const rows = getReportForecastRows();
             let headHtml = '<tr><th>日期</th>';
-            for (const k of REPORT_KEYS) headHtml += '<th>' + REPORT_LABELS[k] + '</th>';
+            for (const k of REPORT_FC_KEYS) headHtml += '<th>' + REPORT_LABELS[k] + '</th>';
             thead.innerHTML = headHtml + '</tr>';
             let html = '';
             for (let i = 0; i < rows.length; i++) {
@@ -3780,7 +3786,7 @@
                 const rowStyle = row.isActual ? ' style="background:#f6f9fc;font-weight:600;"' : (row.date.endsWith('-12-31') ? ' style="background:#fffbe6;"' : '');
                 html += `<tr${rowStyle}>`;
                 html += `<td><strong>${row.date}${row.isActual ? '（当前）' : (row.date.endsWith('-12-31') ? '（年末）' : '')}</strong></td>`;
-                for (const k of REPORT_KEYS) {
+                for (const k of REPORT_FC_KEYS) {
                     const v = reportRateAt(row.rates, k);
                     if (v === null || v === undefined || !isFinite(v)) { html += '<td>—</td>'; continue; }
                     let diffHtml = '';
@@ -3898,10 +3904,10 @@
             // 表二：国债 MA750 曲线预测（季度）
             parts.push('');
             parts.push('国债MA750曲线预测（往后12个季度，基于' + (forecastRefDate || data.latestDate) + '平推）');
-            parts.push(['日期', ...REPORT_KEYS].join('\t'));
+            parts.push(['日期', ...REPORT_FC_KEYS].join('\t'));
             for (const row of getReportForecastRows()) {
                 const line = [row.date + (row.isActual ? '（当前）' : '')];
-                for (const k of REPORT_KEYS) {
+                for (const k of REPORT_FC_KEYS) {
                     const val = reportRateAt(row.rates, k);
                     line.push(val !== null && val !== undefined ? val.toFixed(4) : '—');
                 }
@@ -3910,29 +3916,111 @@
             return parts.join('\n');
         }
 
-        // 一键复制月报（文字+表格纯文本）
+        // 一键复制月报为图片（文字+表格渲染为PNG写入剪贴板；失败时降级下载PNG）
         async function copyReportToClipboard(btn) {
             try { await loadLocalgovData(); } catch (e) { /* 地方债缺失不阻断 */ }
-            const text = buildReportPlainText();
-            let ok = false;
-            if (navigator.clipboard && window.isSecureContext) {
-                try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { ok = false; }
+            if (btn) { const o = btn.textContent; btn.textContent = '⏳ 正在生成图片…'; setTimeout(() => { btn.textContent = o; }, 3000); }
+            try {
+                const blob = await renderReportImageBlob();
+                if (navigator.clipboard && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write && window.isSecureContext) {
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                    if (btn) btn.textContent = '✅ 图片已复制，可直接粘贴';
+                } else {
+                    downloadReportImageBlob(blob);
+                    if (btn) btn.textContent = '⚠️ 剪贴板不支持图片，已改为下载PNG';
+                }
+            } catch (e) {
+                console.warn('月报图片复制失败', e);
+                downloadReportImageBlob(await renderReportImageBlob());
+                if (btn) btn.textContent = '⚠️ 复制失败，已改为下载PNG';
             }
-            if (!ok) {
-                const ta = document.createElement('textarea');
-                ta.value = text;
-                ta.style.position = 'fixed';
-                ta.style.opacity = '0';
-                document.body.appendChild(ta);
-                ta.select();
-                try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-                document.body.removeChild(ta);
+            setTimeout(() => { if (btn) btn.textContent = '📋 复制月报图片（发群直接粘贴）'; }, 2500);
+        }
+
+        function downloadReportImageBlob(blob) {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = '月度利率变动汇报_' + (dataStore.latestDate || '') + '.png';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+        }
+
+        // 月报图片HTML（固定浅色主题，独立于页面样式）
+        function buildReportImageHTML() {
+            const data = computeReportData();
+            if (!data) return null;
+            const text = buildReportText();
+            const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+            const v = x => (x !== null && x !== undefined && isFinite(x)) ? x.toFixed(4) : '—';
+            const bp = (a, b) => { const d = safeDiffBp(a, b); return d === null ? '—' : ((d > 0 ? '+' : '') + d.toFixed(1)); };
+            const dc = d => d === null ? '#8898b0' : (d > 0.001 ? '#c0392b' : (d < -0.001 ? '#1e8449' : '#64748b'));
+            const th = 'padding:4px 6px;border:1px solid #dbe6f2;background:#f2f6fc;font-size:11px;color:#1e385a;text-align:center;white-space:nowrap;';
+            const td = 'padding:3px 6px;border:1px solid #e9eef4;font-size:12px;color:#1a2b44;text-align:center;white-space:nowrap;';
+            const tdl = td + 'font-weight:600;background:#f8fbfe;text-align:center;';
+            const dspan = (a, b) => { const d = safeDiffBp(a, b); return d === null ? '<span style="color:#8898b0;">—</span>' : `<span style="color:${dc(d)};">${d > 0.001 ? '↑' : (d < -0.001 ? '↓' : '')}${(d > 0 ? '+' : '') + d.toFixed(1)}</span>`; };
+            // 表一：关键期限变动一览
+            let t1 = '<table style="border-collapse:collapse;width:100%;">';
+            t1 += `<tr><th style="${th}" rowspan="2">期限</th><th style="${th}" colspan="4">国债即期</th><th style="${th}" colspan="4">国债MA750</th><th style="${th}" colspan="4">地方政府债</th></tr>`;
+            t1 += `<tr>${'<th style="' + th + '">当日(%)</th><th style="' + th + '">较上月</th><th style="' + th + '">较上季</th><th style="' + th + '">较上年</th>'.repeat(3)}</tr>`;
+            for (const r of data.rows) {
+                t1 += `<tr><td style="${tdl}">${r.label}</td>`
+                    + `<td style="${td}">${v(r.gov)}</td><td style="${td}">${dspan(r.gov, r.govM)}</td><td style="${td}">${dspan(r.gov, r.govQ)}</td><td style="${td}">${dspan(r.gov, r.govY)}</td>`
+                    + `<td style="${td}">${v(r.ma)}</td><td style="${td}">${dspan(r.ma, r.maM)}</td><td style="${td}">${dspan(r.ma, r.maQ)}</td><td style="${td}">${dspan(r.ma, r.maY)}</td>`
+                    + `<td style="${td}">${v(r.lg)}</td><td style="${td}">${dspan(r.lg, r.lgM)}</td><td style="${td}">${dspan(r.lg, r.lgQ)}</td><td style="${td}">${dspan(r.lg, r.lgY)}</td></tr>`;
             }
-            if (btn) {
-                const old = btn.textContent;
-                btn.textContent = ok ? '✅ 已复制，可直接粘贴' : '❌ 复制失败，请手动选择文本';
-                setTimeout(() => { btn.textContent = old; }, 2000);
+            t1 += '</table>';
+            // 表二：国债 MA750 预测（季度，紧凑列）
+            const fcRows = getReportForecastRows();
+            let t2 = '<table style="border-collapse:collapse;width:100%;">';
+            t2 += '<tr><th style="' + th + '">日期</th>';
+            for (const k of REPORT_FC_KEYS) t2 += `<th style="${th}">${REPORT_LABELS[k]}</th>`;
+            t2 += '</tr>';
+            for (const row of fcRows) {
+                const bg = row.isActual ? 'background:#f6f9fc;font-weight:600;' : (row.date.endsWith('-12-31') ? 'background:#fffbe6;' : '');
+                t2 += `<tr><td style="${td}${bg}">${row.date}${row.isActual ? '（当前）' : (row.date.endsWith('-12-31') ? '（年末）' : '')}</td>`;
+                for (const k of REPORT_FC_KEYS) {
+                    const val = reportRateAt(row.rates, k);
+                    t2 += `<td style="${td}${bg}">${val !== null && val !== undefined ? val.toFixed(4) : '—'}</td>`;
+                }
+                t2 += '</tr>';
             }
+            t2 += '</table>';
+            return `<div style="width:1060px;padding:20px 24px;background:#ffffff;font-family:'Microsoft YaHei','PingFang SC',sans-serif;color:#1a2b44;box-sizing:border-box;">`
+                + `<div style="font-size:17px;font-weight:700;margin-bottom:10px;">📰 月度利率变动汇报（国债即期 + 地方债）</div>`
+                + `<div style="white-space:pre-wrap;font-size:13.5px;line-height:1.85;background:#f8fafc;border:1px solid #e8eef5;border-radius:8px;padding:12px 16px;">${esc(text)}</div>`
+                + `<div style="display:flex;gap:14px;margin-top:12px;align-items:flex-start;">`
+                + `<div style="flex:1.2;min-width:0;"><div style="font-size:13px;font-weight:700;margin-bottom:6px;">📊 关键期限变动一览（国债即期 / MA750 / 地方债）</div>${t1}</div>`
+                + `<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:700;margin-bottom:6px;">🔮 国债MA750曲线预测（往后12个季度）</div>${t2}</div>`
+                + `</div>`
+                + `<div style="font-size:11px;color:#94a3b8;margin-top:8px;">截至 ${data.targetDate} ｜ bp = 基点(1bp=0.01%) ｜ 红涨绿跌 ｜ MA750 = 近750个交易日均值 ｜ 上月末: ${data.lastMonthTrade || '—'} · 上季末: ${data.lastQuarterTrade || '—'} · 上年末: ${data.lastYearTrade || '—'} ｜ 地方债曲线自 2022-03 起（不放平均）</div>`
+                + `</div>`;
+        }
+
+        // HTML → PNG Blob（SVG foreignObject 离屏渲染，2x 清晰度）
+        async function renderReportImageBlob() {
+            const html = buildReportImageHTML();
+            if (!html) throw new Error('报告数据未就绪');
+            // 离屏测量高度
+            const holder = document.createElement('div');
+            holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:1060px;';
+            holder.innerHTML = html;
+            document.body.appendChild(holder);
+            const w = 1060, h = Math.ceil(holder.firstChild.getBoundingClientRect().height) + 2;
+            document.body.removeChild(holder);
+            const serialized = new XMLSerializer().serializeToString(holder);
+            const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%">${serialized}</foreignObject></svg>`;
+            const img = new Image();
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+            await img.decode();
+            const scale = 2;
+            const canvas = document.createElement('canvas');
+            canvas.width = w * scale;
+            canvas.height = h * scale;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+            ctx.drawImage(img, 0, 0);
+            return await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('toBlob失败')), 'image/png'));
         }
 
         async function renderReportSection() {
