@@ -5,3 +5,10 @@ backfill_cdb.py
 backfill_ytm.py
 test_cdb_fetch.py
 .discount_code.txt
+/_*
+/_*/
+/.workbuddy/
+dj.json
+jobs_tmp.json
+pages_out.json
+logs_tmp.zip

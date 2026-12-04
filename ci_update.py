@@ -77,6 +77,10 @@ GOV_YTM_ID = "2c9081e50a2f9606010a3068cae70001"    # 国债到期曲线
 AAA10_ID = "2c9081e50a2f9606010a309f4af50111"       # 中债企业债收益率曲线(AAA)（即期 qxll=1 / 到期 qxll=0）
 AAA10_SPOT_FILE = "data_aaa10_spot.json"           # 仅存 10Y 单点（信用利差用）
 AAA10_YTM_FILE = "data_aaa10_ytm.json"
+# 地方政府债收益率曲线：两个曲线 ID 必须成对传（单传返回空）；官方单一口径（即期/到期参数被忽略）
+LOCALGOV_IDS = "025cf9c9e1b64a4886b727ce8eb50249,998183ff8c00f640018c32d4721a0d16"
+LOCALGOV_FILE = "data_localgov.json"
+LOCALGOV_TERMS = list(range(1, 31))                # 1~30 全部整数年
 SEARCHYC_CURVES = [
     ("data_cdb.json",     CDB_ID,     "1", "国开债即期"),
     ("data_gov_ytm.json", GOV_YTM_ID, "0", "国债到期"),
@@ -231,6 +235,82 @@ def update_aaa10(ref_dates):
         print(f"  {name}: 补齐 {got}/{len(todo)}，共 {len(dates)} 天")
 
 
+def fetch_localgov(query_date):
+    """抓取地方政府债曲线在指定日期的 1~30Y 整数年利率(%)。
+    两个曲线 ID 成对传（单传返回空）；返回 {1:val,...,30:val} 或 None（无数据/失败）。"""
+    params = {
+        "xyzSelect": "txy", "workTimes": query_date, "dxbj": "0",
+        "qxll": "0", "yqqxN": "N", "yqqxK": "K",
+        "ycDefIds": LOCALGOV_IDS, "locale": "zh_CN",
+    }
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            r = requests.post(SEARCH_YC_URL, data=params, headers=SEARCH_YC_HEADERS, timeout=30)
+            r.raise_for_status()
+            data = r.json()
+            if not data:
+                if attempt < MAX_RETRIES:
+                    time.sleep(RETRY_DELAY)
+                    continue
+                return None
+            result = {}
+            for tenor, val in (data[0].get("seriesData") or []):
+                if abs(tenor - round(tenor)) < 1e-6 and 1 <= tenor <= 30:
+                    result[int(tenor)] = round(float(val), 8)
+            if len(result) >= 25:
+                return result
+            if result:
+                return result  # 早期数据整数年点偏少也接受
+            if attempt < MAX_RETRIES:
+                time.sleep(RETRY_DELAY)
+                continue
+            return None
+        except Exception as e:
+            if attempt < MAX_RETRIES:
+                time.sleep(RETRY_DELAY)
+            else:
+                print(f"  {query_date}: 地方债 searchYc 失败 - {e}")
+                return None
+    return None
+
+
+def update_localgov(ref_dates):
+    """按国债即期交易日历，补齐地方政府债曲线缺失日（1~30Y 全整数年，官方单一口径）。
+    曲线 2022-03 起才有数据，此前日期无数据即跳过不落库（避免每次 CI 重复重抓）。"""
+    if not ref_dates:
+        return
+    print("\n同步地方政府债收益率曲线（searchYc，1~30Y 全整数年）：")
+    terms = [f"{t}Y" for t in LOCALGOV_TERMS]
+    d = {"dates": [], "terms": terms, "rows": []}
+    if os.path.exists(LOCALGOV_FILE):
+        with open(LOCALGOV_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("terms") != terms:
+            d["terms"] = terms
+    d2r = dict(zip(d["dates"], d["rows"]))
+    last = d["dates"][-1] if d["dates"] else None
+    todo = [x for x in ref_dates if (last is None or x > last)]
+    if not todo:
+        print(f"  地方债: 已最新 ({d['dates'][-1] if d['dates'] else '无'})")
+        return
+    got = 0
+    for x in todo:
+        rates = fetch_localgov(x)
+        if rates:
+            d2r[x] = [rates.get(t) for t in LOCALGOV_TERMS]
+            got += 1
+            print(f"  ✓ 地方债 {x}: 10Y={d2r[x][9]}")
+        else:
+            # 曲线未发布（2022-03 前）或当日无数据：不落库，避免反复重抓堆积 null
+            print(f"  - 地方债 {x}: 无数据，跳过")
+        time.sleep(0.2)
+    dates = sorted(d2r.keys())
+    out = {"terms": terms, "dates": dates, "rows": [d2r[x] for x in dates]}
+    with open(LOCALGOV_FILE, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"  地方债: 补齐 {got}/{len(todo)}，共 {len(dates)} 天")
+
+
 def generate_recent_slices(base_dir='.'):
     print("\n生成近期切片（滚动窗口，体积恒定）：")
     for src, dst in RECENT_MAP.items():
@@ -276,6 +356,8 @@ DATA_SOURCES = [
     {"file": "data_aaa10_ytm.json",           "kind": "dates_last",  "freq": "daily",   "max_lag_days": 4,  "commit": True},
     {"file": "data_aaa10_spot_recent.json",   "kind": "dates_last",  "freq": "daily",   "max_lag_days": 4,  "commit": True},
     {"file": "data_aaa10_ytm_recent.json",    "kind": "dates_last",  "freq": "daily",   "max_lag_days": 4,  "commit": True},
+    # —— 每日：地方政府债曲线 1~30Y 全整数年（本 CI 抓取，2022-03 起） ——
+    {"file": "data_localgov.json",            "kind": "dates_last",  "freq": "daily",   "max_lag_days": 4,  "commit": True},
     # —— 每日：首页 4 卡片 summary（本 CI 生成） ——
     {"file": "summary.json",                  "kind": "summary_date","freq": "daily",   "max_lag_days": 4,  "commit": True},
     # —— 周更：资本补充债/永续债（update-bonds.yml 维护，本 CI 不写，仅自检） ——
@@ -777,6 +859,9 @@ def main():
 
     # 同步企业债AAA 10Y 即期/到期（信用利差用，按国债即期日历补齐）
     update_aaa10(existing.get("dates", []))
+
+    # 同步地方政府债收益率曲线（1~30Y 全整数年，按国债即期日历补齐）
+    update_localgov(existing.get("dates", []))
 
     # 重新生成近期切片（滚动窗口，体积恒定 ~100KB/个，供分析板块快速首屏）
     generate_recent_slices()
