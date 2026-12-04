@@ -765,60 +765,6 @@
             </div>
         </div>
 
-        <!-- 第一行半：地方政府债曲线 | 地方债关键期限 + 历史时点 -->
-        <div class="section-anchor" id="monitorLocalgovSection" style="margin-top: 20px;">
-            <div class="grid-2" style="margin-bottom: 20px;">
-                <div class="card">
-                    <div class="card-title">
-                        <span>📊 中债地方政府债收益率曲线</span>
-                        <span class="badge">多时点对比</span>
-                    </div>
-                    <div class="metrics-row" id="localgovMetricsRow"></div>
-                    <div class="chart-box" id="localgovCurveChart"></div>
-                    <div class="footnote">期限单位：年 ｜ 利率单位：% ｜ 查看日期随上方利率曲线联动</div>
-                </div>
-                <div class="card" style="display:flex;flex-direction:column;min-height:0;">
-                    <div class="card-title">
-                        <span>📋 地方债关键期限利率</span>
-                        <span class="badge">所选日期</span>
-                    </div>
-                    <div class="table-wrap" style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>期限</th>
-                                    <th>所选日 (%)</th>
-                                    <th>较上月 (bp)</th>
-                                    <th>较上季 (bp)</th>
-                                    <th>较上年 (bp)</th>
-                                </tr>
-                            </thead>
-                            <tbody id="localgovKeyBody"></tbody>
-                        </table>
-                    </div>
-                    <div class="footnote" id="localgovKeyFootnote">上月/上季/上年末均为最后一个交易日 ｜ bp = 基点 (1bp=0.01%)</div>
-                </div>
-            </div>
-            <div class="card">
-                <div class="card-title">
-                    <span>📆 历史关键时点对比（地方债）</span>
-                    <span class="badge">年末 / 月末 · 按列独立着色</span>
-                    <span id="localgovHistoryToggle" class="ma-period-group">
-                        <button class="ma-period-btn active" data-lgmode="spot">即期</button>
-                        <button class="ma-period-btn" data-lgmode="ma750">MA750</button>
-                    </span>
-                    <button class="btn-download" id="localgovHistoryDownloadBtn" style="font-size:11px;padding:3px 12px;">📥 导出XLSX</button>
-                </div>
-                <div class="table-wrap sticky-table scrollable-y">
-                    <table>
-                        <thead id="localgovHistoryHeader"></thead>
-                        <tbody id="localgovHistoryBody"></tbody>
-                    </table>
-                </div>
-                <div class="footnote">曲线自 2022-03 起 ｜ 每列独立着色（低→淡绿，中→淡黄，高→淡红）｜ MA750 为近750个交易日均值（历史不足时按实际可得窗口均值）</div>
-            </div>
-        </div>
-
         <!-- 月度利率变动汇报（国债即期 + 地方债，每日自动更新，可复制发群） -->
         <div class="section-anchor" id="monitorReportSection" style="margin-top: 20px;">
             <div class="card">
@@ -1450,6 +1396,7 @@
                     <button data-aview="timeseries">📈 单期限走势</button>
                     <button data-aview="structure">🔀 期限结构对比</button>
                     <button data-aview="spread">💠 利差分析</button>
+                    <button data-aview="localgov">🏛️ 地方政府债</button>
                 </div>
             </div>
 
@@ -1581,6 +1528,64 @@
             </div>
 
             <div class="footnote">税收溢价反映国开债相对国债的免税溢价；期限利差反映国债收益率曲线陡平；信用利差反映AAA信用债相对国开债的信用风险溢价。数据自 2008 起（早期长端可能缺失）。</div>
+        </div>
+
+        <!-- 地方政府债收益率曲线（独立页签） -->
+        <div class="ana-panel" id="anaLocalgov" style="display:none;">
+            <div class="ana-controls">
+                <label>查看日期：<select id="lgDateSel"></select></label>
+                <span class="toolbar-hint">中债地方政府债收益率曲线（1~30年整数年期限）｜ 曲线自 2022-03 起发布</span>
+            </div>
+            <div class="grid-2" style="margin-bottom: 20px;">
+                <div class="card">
+                    <div class="card-title">
+                        <span>📊 中债地方政府债收益率曲线</span>
+                        <span class="badge">多时点对比</span>
+                    </div>
+                    <div class="metrics-row" id="localgovMetricsRow"></div>
+                    <div class="chart-box" id="localgovCurveChart"></div>
+                    <div class="footnote">期限单位：年 ｜ 利率单位：% ｜ 展示所选日期 / 750日平均 / 上月末 / 上年末四条曲线</div>
+                </div>
+                <div class="card" style="display:flex;flex-direction:column;min-height:0;">
+                    <div class="card-title">
+                        <span>📋 地方债关键期限利率</span>
+                        <span class="badge">所选日期</span>
+                    </div>
+                    <div class="table-wrap" style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>期限</th>
+                                    <th>所选日 (%)</th>
+                                    <th>较上月 (bp)</th>
+                                    <th>较上季 (bp)</th>
+                                    <th>较上年 (bp)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="localgovKeyBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="footnote" id="localgovKeyFootnote">上月/上季/上年末均为最后一个交易日 ｜ bp = 基点 (1bp=0.01%)</div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-title">
+                    <span>📆 历史关键时点对比（地方债）</span>
+                    <span class="badge">年末 / 月末 · 按列独立着色</span>
+                    <span id="localgovHistoryToggle" class="ma-period-group">
+                        <button class="ma-period-btn active" data-lgmode="spot">即期</button>
+                        <button class="ma-period-btn" data-lgmode="ma750">MA750</button>
+                    </span>
+                    <button class="btn-download" id="localgovHistoryDownloadBtn" style="font-size:11px;padding:3px 12px;">📥 导出XLSX</button>
+                </div>
+                <div class="table-wrap sticky-table scrollable-y">
+                    <table>
+                        <thead id="localgovHistoryHeader"></thead>
+                        <tbody id="localgovHistoryBody"></tbody>
+                    </table>
+                </div>
+                <div class="footnote">曲线自 2022-03 起 ｜ 每列独立着色（低→淡绿，中→淡黄，高→淡红）｜ MA750 为近750个交易日均值（历史不足时按实际可得窗口均值）</div>
+            </div>
         </div>
 
     <!-- ═══════════════════════════════════════════════
@@ -3238,6 +3243,10 @@
         let localgovChart = null;
         let localgovLoading = null;
         let localgovHistoryMode = 'spot';   // 历史关键时点对比视图：spot | ma750
+        let lgSelectedDate = null;          // 地方债页签查看日期（分析页独立选择）
+        function lgTargetDate() {
+            return lgSelectedDate || (localgovStore && localgovStore.dates.length ? localgovStore.dates[localgovStore.dates.length - 1] : null);
+        }
 
         async function loadLocalgovData() {
             if (localgovStore) return localgovStore;
@@ -3297,7 +3306,7 @@
             const container = document.getElementById('localgovMetricsRow');
             if (!container) return;
             if (!localgovStore) { container.innerHTML = ''; return; }
-            const targetDate = selectedDate || dataStore.latestDate;
+            const targetDate = lgTargetDate();
             const idx = localgovStore.dates.indexOf(targetDate);
             const fmt = v => (v !== null && v !== undefined) ? v.toFixed(4) : '—';
             const changeStr = bp => {
@@ -3331,7 +3340,7 @@
             if (!box || !localgovStore) return;
             if (!localgovChart) localgovChart = echarts.init(box);
             const chart = localgovChart;
-            const targetDate = selectedDate || dataStore.latestDate;
+            const targetDate = lgTargetDate();
             const idx = localgovStore.dates.indexOf(targetDate);
             if (idx === -1) {
                 chart.clear();
@@ -3398,7 +3407,7 @@
             const tbody = document.getElementById('localgovKeyBody');
             if (!tbody) return;
             if (!localgovStore) { tbody.innerHTML = '<tr><td colspan="5">地方债数据加载中…</td></tr>'; return; }
-            const targetDate = selectedDate || dataStore.latestDate;
+            const targetDate = lgTargetDate();
             const idx = localgovStore.dates.indexOf(targetDate);
             if (idx === -1) {
                 tbody.innerHTML = `<tr><td colspan="5">所选日期 ${targetDate} 早于地方债曲线起点（${localgovStore.dates[0]}）</td></tr>`;
@@ -3409,8 +3418,8 @@
             const { lastMonthTrade, lastQuarterTrade, lastYearTrade } = getComparisonDatesFor(targetDate);
             const at = d => { const i = localgovStore.dates.indexOf(d); return i >= 0 ? localgovStore.rates[i] : null; };
             const refMonth = at(lastMonthTrade), refQuarter = at(lastQuarterTrade), refYear = at(lastYearTrade);
-            const keys = ['1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '15Y', '20Y', '30Y', '1-10Y', '1-15Y', '1-20Y'];
-            const labels = ['1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '15Y', '20Y', '30Y', '1-10Y平均', '1-15Y平均', '1-20Y平均'];
+            const keys = ['1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '15Y', '20Y', '30Y'];
+            const labels = ['1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '15Y', '20Y', '30Y'];
             const fmtDiff = (diff) => {
                 if (diff === null) return '—';
                 const sign = diff > 0 ? '+' : '';
@@ -3478,7 +3487,7 @@
             const tbody = document.getElementById('localgovHistoryBody');
             if (!thead || !tbody || !localgovStore) return;
             const selected = getLGHistorySelectedDates();
-            const displayTerms = localgovStore.terms.concat(['1-10Y', '1-15Y', '1-20Y']);
+            const displayTerms = localgovStore.terms;
             let headerHtml = '<th>日期</th>';
             for (const t of displayTerms) headerHtml += '<th>' + t + '</th>';
             thead.innerHTML = headerHtml;
@@ -3532,7 +3541,7 @@
                 alert('没有可导出的时点。');
                 return;
             }
-            const displayTerms = localgovStore.terms.concat(['1-10Y', '1-15Y', '1-20Y']);
+            const displayTerms = localgovStore.terms;
             const allRows = [];
             function pushSection(title, mode) {
                 allRows.push([title]);
@@ -3556,11 +3565,28 @@
         }
 
         async function renderLocalgovSection() {
-            const sec = document.getElementById('monitorLocalgovSection');
+            const sec = document.getElementById('anaLocalgov');
             if (!sec) return;
             const store = await loadLocalgovData();
             if (!store) { sec.style.display = 'none'; return; }
             sec.style.display = '';
+            // 查看日期下拉（保留当前选择；首次默认最新日期）
+            const sel = document.getElementById('lgDateSel');
+            if (sel) {
+                const prev = sel.value;
+                sel.innerHTML = store.dates.slice().reverse().map(d => `<option value="${d}">${d}</option>`).join('');
+                sel.value = (prev && store.dates.includes(prev)) ? prev : store.latestDate;
+                lgSelectedDate = sel.value;
+                if (!sel.dataset.bound) {
+                    sel.dataset.bound = '1';
+                    sel.addEventListener('change', function() {
+                        lgSelectedDate = this.value;
+                        renderLocalgovMetrics();
+                        renderLocalgovCurve();
+                        renderLocalgovKeyTerms();
+                    });
+                }
+            }
             renderLocalgovMetrics();
             renderLocalgovCurve();
             renderLocalgovKeyTerms();
@@ -4408,7 +4434,6 @@
             updateMetrics();
             renderCurveChart();
             renderKeyTermsTable();
-            renderLocalgovSection();
             renderReportSection();
             populateForecastDateSelector();
             renderForecastChart();
@@ -4596,7 +4621,7 @@
         // ================================================================
         const SECTION_NAV_ITEMS = {
             detail: [
-                ['monitorCurveSection', '利率曲线'], ['monitorLocalgovSection', '地方债'], ['monitorReportSection', '月报'],
+                ['monitorCurveSection', '利率曲线'], ['monitorReportSection', '月报'],
                 ['monitorForecastSection', '移动平均预测'],
                 ['monitorHistorySection', '历史时点'], ['monitorMASection', 'MA分析']
             ],
@@ -4959,7 +4984,6 @@
                 updateMetrics();
                 renderCurveChart();
                 renderKeyTermsTable();
-                renderLocalgovSection();
             }
             bindMonYMD('curve', onMonCurveDate);
             bindMonYMD('key', onMonCurveDate);
@@ -6141,7 +6165,7 @@
             });
         }
         function showAnaPanel(v) {
-            ['overview', 'timeseries', 'structure', 'spread'].forEach(p => {
+            ['overview', 'timeseries', 'structure', 'spread', 'localgov'].forEach(p => {
                 const el = document.getElementById('ana' + p.charAt(0).toUpperCase() + p.slice(1));
                 if (el) el.style.display = (p === v) ? '' : 'none';
             });
@@ -6150,6 +6174,7 @@
             if (currentAnalysisView === 'overview') renderAnaOverview();
             else if (currentAnalysisView === 'timeseries') renderAnaTimeseries();
             else if (currentAnalysisView === 'structure') renderAnaStructure();
+            else if (currentAnalysisView === 'localgov') renderLocalgovSection();
             else renderAnaSpread();
         }
         function renderAnaOverview() {
