@@ -759,7 +759,7 @@
                         </div>
                     </div>
                     <div class="report-half">
-                        <div class="report-half-title">🔮 国债 MA750 曲线预测（往后12个季度）</div>
+                        <div class="report-half-title">🔮 国债 MA750 曲线预测（季度末，至基准年+3年末）</div>
                         <div class="table-wrap sticky-table" style="overflow-x:auto;">
                             <table>
                                 <thead id="reportFcHead"></thead>
@@ -3734,7 +3734,7 @@
             }
             // 附：国债 MA750 曲线预测（季度末，列示期限同国债）
             allRows.push([]);
-            allRows.push(['国债 MA750 曲线预测（往后12个季度，平推法）']);
+            allRows.push(['国债 MA750 曲线预测（季度末，至基准年+3年末，平推法）']);
             allRows.push(['日期', ...REPORT_KEYS]);
             for (const row of getReportForecastRows()) {
                 const line = [row.date + (row.isActual ? '（当前）' : '')];
@@ -3751,7 +3751,7 @@
             XLSX.writeFile(wb, '利率变动汇报_' + today + '.xlsx');
         }
 
-        // MA750 预测行：当前实际值 + 未来12个季度末（季度频，含各年末）
+        // MA750 预测行：当前实际值 + 未来各季度末（至基准年+3年末）
         function getReportForecastRows() {
             return withGovStore(function() {
             const refDate = reportTargetDate() || dataStore.latestDate;
@@ -3772,7 +3772,8 @@
                 }
             }
             targets.sort();
-            const picked = targets.slice(0, 12);
+            // 方案A：对齐监测页——不设期数上限，列到基准年+3年末（如26年12月基准 → 13期含29年末）
+            const picked = targets;
             const rows = [];
             function closestRates(ds) {
                 if (forecastMap[ds]) return forecastMap[ds];
@@ -3859,12 +3860,12 @@
             const mAM = safeDiffBp(reportRateAt(govMACur, '1-20Y'), reportRateAt(govMAM, '1-20Y'));
             const mAQ = safeDiffBp(reportRateAt(govMACur, '1-20Y'), reportRateAt(govMAQ, '1-20Y'));
             const mAY = safeDiffBp(reportRateAt(govMACur, '1-20Y'), reportRateAt(govMAY, '1-20Y'));
-            // 平推预测：未来3个年末（当年/次年/后年）MA750 1-20Y平均，相对当前水平
+            // 平推预测：未来4个年末（基准年..基准年+3，与预测表对齐）MA750 1-20Y平均，相对当前水平
             const curMAAvg = reportRateAt(govMACur, '1-20Y');
             const fcRows = getReportForecastRows();
             const y0 = parseInt(targetDate.slice(0, 4));
             const yeParts = [];
-            for (const y of [y0, y0 + 1, y0 + 2]) {
+            for (const y of [y0, y0 + 1, y0 + 2, y0 + 3]) {
                 const row = fcRows.find(r => !r.isActual && r.date === y + '-12-31');
                 if (!row) continue;
                 const avg = reportRateAt(row.rates, '1-20Y');
@@ -3926,7 +3927,7 @@
             }
             // 表二：国债 MA750 曲线预测（季度）
             parts.push('');
-            parts.push('国债MA750曲线预测（往后12个季度，基于' + (forecastRefDate || data.latestDate) + '平推）');
+            parts.push('国债MA750曲线预测（季度末，基于' + data.targetDate + '平推，至基准年+3年末）');
             parts.push(['日期', ...REPORT_FC_KEYS].join('\t'));
             for (const row of getReportForecastRows()) {
                 const line = [row.date + (row.isActual ? '（当前）' : '')];
@@ -4065,7 +4066,7 @@
                 + `<div style="padding:14px 28px 0;">`
                 + `<div style="background:#f7fafd;border-left:3px solid #1d4ed8;border-radius:0 8px 8px 0;padding:10px 16px 12px;">${textHtml}</div>`
                 + secTitle('关键期限变动一览（国债即期 / MA750 / 地方政府债）', '#1d4ed8') + t1
-                + secTitle('国债MA750曲线预测（往后12个季度，基于' + (forecastRefDate || data.latestDate) + '平推）', '#b45309') + t2
+                + secTitle('国债MA750曲线预测（季度末，基于' + data.targetDate + '平推，至基准年+3年末）', '#b45309') + t2
                 + `<div style="font-size:11px;color:#94a3b8;margin-top:14px;padding-top:8px;border-top:1px solid #e8eef5;">变动对比基准 — 上月末: ${data.lastMonthTrade || '—'} · 上季末: ${data.lastQuarterTrade || '—'} · 上年末: ${data.lastYearTrade || '—'} ｜ bp = 基点(1bp=0.01%) ｜ 红涨绿跌 ｜ MA750 = 近750个交易日均值 ｜ 地方债曲线自 2022-03 起</div>`
                 + `</div></div>`;
         }
