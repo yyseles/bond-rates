@@ -3943,7 +3943,7 @@
         async function copyReportToClipboard(btn) {
             try { await loadLocalgovData(); } catch (e) { /* 地方债缺失不阻断 */ }
             const savedViewDate = reportViewDate;
-            if (!btn || !btn.classList.contains('dash-copy-btn')) reportViewDate = null;   // 首页卡片一键复制固定展示最新；折页内按钮跟随所选日期
+            if (btn && btn.classList.contains('dash-copy-btn')) reportViewDate = null;   // 仅首页卡片一键复制固定展示最新；折页内按钮跟随所选日期
             try {
                 if (btn) { const o = btn.textContent; btn.textContent = '⏳ 正在生成图片…'; setTimeout(() => { btn.textContent = o; }, 3000); }
                 try {
@@ -4066,7 +4066,7 @@
                 + `<div style="background:#f7fafd;border-left:3px solid #1d4ed8;border-radius:0 8px 8px 0;padding:10px 16px 12px;">${textHtml}</div>`
                 + secTitle('关键期限变动一览（国债即期 / MA750 / 地方政府债）', '#1d4ed8') + t1
                 + secTitle('国债MA750曲线预测（往后12个季度，基于' + (forecastRefDate || data.latestDate) + '平推）', '#b45309') + t2
-                + `<div style="font-size:11px;color:#94a3b8;margin-top:14px;padding-top:8px;border-top:1px solid #e8eef5;">变动对比基准 — 上月末: ${data.lastMonthTrade || '—'} · 上季末: ${data.lastQuarterTrade || '—'} · 上年末: ${data.lastYearTrade || '—'} ｜ bp = 基点(1bp=0.01%) ｜ 红涨绿跌 ｜ MA750 = 近750个交易日均值 ｜ 地方债曲线自 2022-03 起（不放平均）</div>`
+                + `<div style="font-size:11px;color:#94a3b8;margin-top:14px;padding-top:8px;border-top:1px solid #e8eef5;">变动对比基准 — 上月末: ${data.lastMonthTrade || '—'} · 上季末: ${data.lastQuarterTrade || '—'} · 上年末: ${data.lastYearTrade || '—'} ｜ bp = 基点(1bp=0.01%) ｜ 红涨绿跌 ｜ MA750 = 近750个交易日均值 ｜ 地方债曲线自 2022-03 起</div>`
                 + `</div></div>`;
         }
 
@@ -4124,7 +4124,7 @@
             const fn = document.getElementById('reportTableFootnote');
             if (fn) {
                 const d = computeReportData();
-                if (d) fn.textContent = `截至 ${d.targetDate} ｜ bp = 基点(1bp=0.01%) ｜ 红涨绿跌 ｜ MA750 = 近750个交易日均值 ｜ 上月末: ${d.lastMonthTrade || '—'} · 上季末: ${d.lastQuarterTrade || '—'} · 上年末: ${d.lastYearTrade || '—'} ｜ 地方债曲线自 2022-03 起（不放平均）`;
+                if (d) fn.textContent = `截至 ${d.targetDate} ｜ bp = 基点(1bp=0.01%) ｜ 红涨绿跌 ｜ MA750 = 近750个交易日均值 ｜ 上月末: ${d.lastMonthTrade || '—'} · 上季末: ${d.lastQuarterTrade || '—'} · 上年末: ${d.lastYearTrade || '—'} ｜ 地方债曲线自 2022-03 起`;
             }
         }
 
