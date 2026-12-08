@@ -556,6 +556,8 @@
         .report-fold summary:hover { background: #eef4fb; }
         .report-fold[open] summary { border-bottom: 1px solid #e8eef5; }
         .report-fold-title { font-size: 15px; font-weight: 700; color: #1a2b44; }
+        .report-date-sel { padding: 3px 10px; border-radius: 8px; border: 1px solid #cfdcec; background: #fff; color: #1a4a7a; font-size: 12.5px; font-weight: 600; cursor: pointer; max-width: 220px; }
+        .report-date-sel:focus { outline: none; border-color: #1f6fd9; box-shadow: 0 0 0 2px rgba(31,111,217,.12); }
         .report-fold-hint { font-size: 12px; color: #94a3b8; margin-left: auto; }
         .report-fold .report-body { padding: 14px 18px 16px; }
         .report-actions { display: flex; gap: 10px; margin-bottom: 12px; }
@@ -737,7 +739,7 @@
         <details class="report-fold section-anchor" id="monitorReportSection">
             <summary>
                 <span class="report-fold-title">📰 月度利率变动汇报（国债即期 + 地方债）</span>
-                <span class="badge" id="reportDateBadge">截至最新交易日</span>
+                <select id="reportDateSel" class="report-date-sel" onchange="onReportDateChange()" title="选择查看日期（月末快照）：整份月报按该日重算"></select>
                 <span class="report-fold-hint">点击展开 · 文字与表格一体，可一键复制发群</span>
             </summary>
             <div class="report-body">
@@ -3629,10 +3631,23 @@
             try { return fn(); } finally { dataStore = saved; }
         }
 
+        // 月报查看日期（null=最新）：选择历史月末后，文字/两表/预测/图片/导出全部按该日重算
+        let reportViewDate = null;
+        function reportTargetDate() {
+            const ds = reportGovData();
+            if (reportViewDate && ds && ds.dates && ds.dates.indexOf(reportViewDate) !== -1) return reportViewDate;
+            return ds ? ds.latestDate : null;
+        }
+        function onReportDateChange() {
+            const sel = document.getElementById('reportDateSel');
+            reportViewDate = (sel && sel.value) ? sel.value : null;
+            renderReportSection();
+        }
+
         // 汇报变动数据（渲染与导出共用）：返回每行 {label, 三组曲线的当前值与月末/季末/年末参考值}
         function computeReportData() {
             return withGovStore(function() {
-            const targetDate = dataStore.latestDate;
+            const targetDate = reportTargetDate();
             const idx = dataStore.dates.indexOf(targetDate);
             if (idx === -1) return null;
             const govCur = dataStore.rates[idx];
@@ -3738,10 +3753,17 @@
 
         // MA750 预测行：当前实际值 + 未来12个季度末（季度频，含各年末）
         function getReportForecastRows() {
-            const refDate = forecastRefDate || dataStore.latestDate;
+            return withGovStore(function() {
+            const refDate = reportTargetDate() || dataStore.latestDate;
             const y0 = parseInt(refDate.slice(0, 4));
             const forecastMap = {};
-            if (forecastDataAll) for (const item of forecastDataAll) forecastMap[item.date] = item.rates;
+            if (refDate === dataStore.latestDate && forecastDataAll) {
+                // 最新基准日：复用全局预测（避免重算）
+                for (const item of forecastDataAll) forecastMap[item.date] = item.rates;
+            } else {
+                // 历史基准日：按该日 MA750 平推重算（applyPresetBaseDate 同款思路）
+                for (const item of calcForecastMA(refDate)) forecastMap[item.date] = item.rates;
+            }
             const targets = [];
             for (let y = y0; y <= y0 + 3; y++) {
                 for (const md of ['03-31', '06-30', '09-30', '12-31']) {
@@ -3769,6 +3791,7 @@
                 if (r) rows.push({ date: ds, rates: r, isActual: false });
             }
             return rows;
+            });
         }
 
         function renderReportForecast() {
@@ -3809,7 +3832,7 @@
         // 汇报文字（按固定模板自动生成，可一键复制发群）
         function buildReportText() {
             return withGovStore(function() {
-            const targetDate = dataStore.latestDate;
+            const targetDate = reportTargetDate();
             const idx = dataStore.dates.indexOf(targetDate);
             if (idx === -1) return '数据加载中…';
             const govCur = dataStore.rates[idx];
@@ -3919,22 +3942,28 @@
         // 一键复制月报为图片（文字+表格渲染为PNG写入剪贴板；失败时降级下载PNG）
         async function copyReportToClipboard(btn) {
             try { await loadLocalgovData(); } catch (e) { /* 地方债缺失不阻断 */ }
-            if (btn) { const o = btn.textContent; btn.textContent = '⏳ 正在生成图片…'; setTimeout(() => { btn.textContent = o; }, 3000); }
+            const savedViewDate = reportViewDate;
+            if (!btn || !btn.classList.contains('dash-copy-btn')) reportViewDate = null;   // 首页卡片一键复制固定展示最新；折页内按钮跟随所选日期
             try {
-                const blob = await renderReportImageBlob();
-                if (navigator.clipboard && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write && window.isSecureContext) {
-                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-                    if (btn) btn.textContent = '✅ 图片已复制，可直接粘贴';
-                } else {
-                    downloadReportImageBlob(blob);
-                    if (btn) btn.textContent = '⚠️ 剪贴板不支持图片，已改为下载PNG';
+                if (btn) { const o = btn.textContent; btn.textContent = '⏳ 正在生成图片…'; setTimeout(() => { btn.textContent = o; }, 3000); }
+                try {
+                    const blob = await renderReportImageBlob();
+                    if (navigator.clipboard && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write && window.isSecureContext) {
+                        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                        if (btn) btn.textContent = '✅ 图片已复制，可直接粘贴';
+                    } else {
+                        downloadReportImageBlob(blob);
+                        if (btn) btn.textContent = '⚠️ 剪贴板不支持图片，已改为下载PNG';
+                    }
+                } catch (e) {
+                    console.warn('月报图片复制失败', e);
+                    downloadReportImageBlob(await renderReportImageBlob());
+                    if (btn) btn.textContent = '⚠️ 复制失败，已改为下载PNG';
                 }
-            } catch (e) {
-                console.warn('月报图片复制失败', e);
-                downloadReportImageBlob(await renderReportImageBlob());
-                if (btn) btn.textContent = '⚠️ 复制失败，已改为下载PNG';
+                setTimeout(() => { if (btn) btn.textContent = '📋 复制月报图片（发群直接粘贴）'; }, 2500);
+            } finally {
+                reportViewDate = savedViewDate;
             }
-            setTimeout(() => { if (btn) btn.textContent = '📋 复制月报图片（发群直接粘贴）'; }, 2500);
         }
 
         function downloadReportImageBlob(blob) {
@@ -4077,8 +4106,17 @@
             const sec = document.getElementById('monitorReportSection');
             if (!sec) return;
             await loadLocalgovData();
-            const badge = document.getElementById('reportDateBadge');
-            if (badge && dataStore && dataStore.latestDate) badge.textContent = '截至 ' + dataStore.latestDate;
+            // 日期下拉：最新 + 历史月末（每月最后一个交易日），选后整份月报按该日重算
+            const sel = document.getElementById('reportDateSel');
+            const govDs = reportGovData();
+            const latest = govDs ? govDs.latestDate : null;
+            if (sel && latest) {
+                const ends = getMonthEndDates(govDs.dates).filter(d => d < latest).sort().reverse();
+                if (reportViewDate && reportViewDate !== latest && ends.indexOf(reportViewDate) === -1) reportViewDate = null; // 数据刷新后旧"最新"日期归位
+                let opts = '<option value="">最新（' + latest + '）</option>';
+                for (const d of ends) opts += `<option value="${d}"${reportViewDate === d ? ' selected' : ''}>${d}（月末）</option>`;
+                sel.innerHTML = opts;
+            }
             const box = document.getElementById('reportTextBox');
             if (box) box.textContent = buildReportText();
             renderReportTable();
