@@ -2993,11 +2993,11 @@
             const keys = ['1Y', '5Y', '10Y', '15Y', '20Y', '30Y', '50Y', '1-10Y', '1-20Y', '21-40Y'];
 
             const rowData = [];
-            if (actualKeyRates) rowData.push({ date: latestDate, rates: actualKeyRates, isActual: true });
+            if (actualKeyRates) rowData.push({ date: latestDate, rates: actualKeyRates, fullRates: maAtLatest, isActual: true });
             for (const qDate of allQuarterEnds) {
                 const rates = getClosestForecast(qDate);
                 if (!rates) continue;
-                rowData.push({ date: qDate, rates: getKeyRates(rates), isActual: false });
+                rowData.push({ date: qDate, rates: getKeyRates(rates), fullRates: rates, isActual: false });
             }
             return { keys, rowData };
         }
@@ -3104,6 +3104,21 @@
             const ws = XLSX.utils.aoa_to_sheet(rows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, '季度末预测MA' + forecastPeriod);
+            // 第二张表：全期限利率曲线（1-50Y 全部整数年，预测数据本身即全期限平推）
+            const fullTerms = (allTerms && allTerms.length ? allTerms.slice() : Object.keys(rowData[0].fullRates || {}))
+                .sort((a, b) => parseFloat(a) - parseFloat(b));
+            if (fullTerms.length > 0) {
+                const rows2 = [['季度末移动平均预测 · 全期限利率曲线（1-50Y，MA' + forecastPeriod + '）'], ['日期', '类型', ...fullTerms]];
+                for (const r of rowData) {
+                    const fr = r.fullRates || {};
+                    rows2.push([r.date, r.isActual ? '实际(基准日)' : '预测', ...fullTerms.map(t => {
+                        const v = sanitizeRate(fr[t]);
+                        return (v !== null && v !== undefined && isFinite(v)) ? v.toFixed(4) : '';
+                    })]);
+                }
+                const ws2 = XLSX.utils.aoa_to_sheet(rows2);
+                XLSX.utils.book_append_sheet(wb, ws2, '全期限曲线1-50Y');
+            }
             const bondLabel = bondNames[currentBondType] || '';
             XLSX.writeFile(wb, bondLabel + '_季度末预测_MA' + forecastPeriod + '_基准日' + refDate + '.xlsx');
         }
@@ -3136,8 +3151,14 @@
                 const idx = dates.indexOf(latest);
                 if (idx !== -1) selected.push({ date: latest, index: idx });
             }
-            selected.sort((a, b) => a.date.localeCompare(b.date));
-            return selected;
+            // 按日期去重（当年12月未走完时，年末项与月末项同为最新日，会重复）
+            const seen = new Set();
+            const uniq = [];
+            for (const it of selected) {
+                if (!seen.has(it.date)) { seen.add(it.date); uniq.push(it); }
+            }
+            uniq.sort((a, b) => a.date.localeCompare(b.date));
+            return uniq;
         }
 
         // 取某时点在指定模式下的值（spot=即期；ma750=仅国债即期的750日移动平均）
@@ -3483,8 +3504,14 @@
                 const idx = dates.indexOf(latest);
                 if (idx !== -1) selected.push({ date: latest, index: idx });
             }
-            selected.sort((a, b) => a.date.localeCompare(b.date));
-            return selected;
+            // 按日期去重（当年12月未走完时，年末项与月末项同为最新日，会重复）
+            const seen = new Set();
+            const uniq = [];
+            for (const it of selected) {
+                if (!seen.has(it.date)) { seen.add(it.date); uniq.push(it); }
+            }
+            uniq.sort((a, b) => a.date.localeCompare(b.date));
+            return uniq;
         }
 
         function renderLocalgovHistory() {
