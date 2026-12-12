@@ -1524,15 +1524,16 @@
 
             // 会计季度末，一直到 refDate 年份+3 的年末（与精算利率监测保持一致）
             function _quarterEnds(refDate) {
-                const [y,m] = refDate.split('-').map(Number);
+                const y = parseInt(refDate, 10);
                 const out = [];
                 const qe = [[3,31],[6,30],[9,30],[12,31]];
                 const endYear = y + 3;
                 for (let cy = y; cy <= endYear; cy++) {
                     for (const [qm, qd] of qe) {
-                        if (cy === y && qm <= m) continue;
-                        if (cy === endYear && qm > 12) continue;
-                        out.push(cy + '-' + String(qm).padStart(2,'0') + '-' + String(qd).padStart(2,'0'));
+                        const ds = cy + '-' + String(qm).padStart(2, '0') + '-' + String(qd).padStart(2, '0');
+                        // 日期级比较（与精算利率监测一致）：起点之后（含起点当月但未到的季末）都纳入
+                        if (ds <= refDate) continue;
+                        out.push(ds);
                     }
                 }
                 return out;
