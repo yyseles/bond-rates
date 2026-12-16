@@ -745,6 +745,7 @@
             <div class="report-body">
                 <div class="report-actions">
                     <button class="btn-download" id="reportCopyBtn" style="font-size:12px;padding:5px 14px;">📋 复制月报图片（发群直接粘贴）</button>
+                    <button class="btn-download" id="reportHtmlBtn" style="font-size:12px;padding:5px 14px;" title="生成单文件HTML月报：零外部依赖（无CDN/JS/图片），可直接转发打开">🌐 生成网页（自包含HTML）</button>
                     <button class="btn-download" id="reportDownloadBtn" style="font-size:12px;padding:5px 14px;">📥 导出XLSX</button>
                 </div>
                 <div id="reportTextBox"></div>
@@ -3997,7 +3998,33 @@
         function downloadReportImageBlob(blob) {
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = '月度利率变动汇报_' + (dataStore.latestDate || '') + '.png';
+            const d = computeReportData();
+            a.download = '月度利率变动汇报_' + (d ? d.targetDate : (dataStore.latestDate || '')) + '.png';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+        }
+
+        // 生成自包含HTML月报（零外部依赖：无CDN/JS/图片，全内联样式；按当前所选日期）
+        function downloadReportHTML() {
+            const inner = buildReportImageHTML();
+            if (!inner) { alert('报告数据未就绪，请稍后重试'); return; }
+            const data = computeReportData();
+            const target = data ? data.targetDate : (dataStore.latestDate || '');
+            const doc = '<!DOCTYPE html>\n'
+                + '<html lang="zh-CN">\n<head>\n'
+                + '<meta charset="utf-8">\n'
+                + '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+                + '<title>月度利率变动汇报（截至 ' + target + '）</title>\n'
+                + '</head>\n'
+                + '<body style="margin:0;background:#eef2f7;">\n'
+                + '<div style="display:flex;justify-content:center;padding:24px 8px;">\n'
+                + inner + '\n'
+                + '</div>\n</body>\n</html>';
+            const blob = new Blob(['\ufeff' + doc], { type: 'text/html;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = '月度利率变动汇报_' + target + '.html';
             document.body.appendChild(a);
             a.click();
             setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
@@ -5192,6 +5219,8 @@
             if (rpCopy) rpCopy.addEventListener('click', function() { copyReportToClipboard(this); });
             const rpDl = document.getElementById('reportDownloadBtn');
             if (rpDl) rpDl.addEventListener('click', downloadReportExcel);
+            const rpHtml = document.getElementById('reportHtmlBtn');
+            if (rpHtml) rpHtml.addEventListener('click', downloadReportHTML);
             // 视图切换
             document.querySelectorAll('#forecastViewBtnGroup button').forEach(btn => {
                 btn.addEventListener('click', function() {
