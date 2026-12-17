@@ -744,7 +744,7 @@
             </summary>
             <div class="report-body">
                 <div class="report-actions">
-                    <button class="btn-download" id="reportCopyBtn" style="font-size:12px;padding:5px 14px;">📋 复制月报图片（发群直接粘贴）</button>
+                    <button class="btn-download" id="reportCopyBtn" style="font-size:12px;padding:5px 14px;">📋 复制月报图片</button>
                     <button class="btn-download" id="reportHtmlBtn" style="font-size:12px;padding:5px 14px;" title="生成单文件HTML月报：零外部依赖（无CDN/JS/图片），可直接转发打开">🌐 生成网页（自包含HTML）</button>
                     <button class="btn-download" id="reportDownloadBtn" style="font-size:12px;padding:5px 14px;">📥 导出XLSX</button>
                 </div>
@@ -3989,7 +3989,7 @@
                     downloadReportImageBlob(await renderReportImageBlob());
                     if (btn) btn.textContent = '⚠️ 复制失败，已改为下载PNG';
                 }
-                setTimeout(() => { if (btn) btn.textContent = '📋 复制月报图片（发群直接粘贴）'; }, 2500);
+                setTimeout(() => { if (btn) btn.textContent = '📋 复制月报图片'; }, 2500);
             } finally {
                 reportViewDate = savedViewDate;
             }
