@@ -3884,24 +3884,57 @@
             const gAM = safeDiffBp(reportRateAt(govCur, '1-20Y'), reportRateAt(govM, '1-20Y'));
             const gAQ = safeDiffBp(reportRateAt(govCur, '1-20Y'), reportRateAt(govQ, '1-20Y'));
             const gAY = safeDiffBp(reportRateAt(govCur, '1-20Y'), reportRateAt(govY, '1-20Y'));
-            // MA750：1-20Y平均
+            // MA750：10Y 与 1-20Y平均（现值三对比）
+            const m10M = safeDiffBp(reportRateAt(govMACur, '10Y'), reportRateAt(govMAM, '10Y'));
+            const m10Q = safeDiffBp(reportRateAt(govMACur, '10Y'), reportRateAt(govMAQ, '10Y'));
+            const m10Y = safeDiffBp(reportRateAt(govMACur, '10Y'), reportRateAt(govMAY, '10Y'));
             const mAM = safeDiffBp(reportRateAt(govMACur, '1-20Y'), reportRateAt(govMAM, '1-20Y'));
             const mAQ = safeDiffBp(reportRateAt(govMACur, '1-20Y'), reportRateAt(govMAQ, '1-20Y'));
             const mAY = safeDiffBp(reportRateAt(govMACur, '1-20Y'), reportRateAt(govMAY, '1-20Y'));
-            // 平推预测：未来4个年末（基准年..基准年+3，与预测表对齐）MA750 1-20Y平均，相对当前水平
+            // 平推预测：首个年末=较当前变动+全年（较上年末）变动；其后年份=当年环比变动（不带括号备注）
+            const curMA10 = reportRateAt(govMACur, '10Y');
             const curMAAvg = reportRateAt(govMACur, '1-20Y');
             const fcRows = getReportForecastRows();
             const y0 = parseInt(targetDate.slice(0, 4));
-            const yeParts = [];
-            for (const y of [y0, y0 + 1, y0 + 2, y0 + 3]) {
-                const row = fcRows.find(r => !r.isActual && r.date === y + '-12-31');
-                if (!row) continue;
-                const avg = reportRateAt(row.rates, '1-20Y');
-                if (avg === null || curMAAvg === null) continue;
-                const d = (avg - curMAAvg) * 100;
-                const word = d > 0 ? '上升' : (d < 0 ? '下降' : '持平');
-                yeParts.push(`${String(y).slice(2)}年末MA750前20年平均${word}${Math.abs(d).toFixed(1)}bp至${avg.toFixed(2)}%`);
+            const prevYearEndMA = (() => {
+                const cutoff = (y0 - 1) + '-12-31';
+                let best = null;
+                for (const d of dataStore.dates) { if (d <= cutoff) best = d; else break; }
+                return best ? calc750MAForDate(best) : null;
+            })();
+            const wOf = d => d > 0.05 ? '上升' : (d < -0.05 ? '下降' : '持平');
+            function yearEndSegs(key, label) {
+                const cur = reportRateAt(govMACur, key);
+                if (cur === null || cur === undefined || !isFinite(cur)) return null;
+                const segs = [];
+                let prevEnd = null, first = true;
+                for (const y of [y0, y0 + 1, y0 + 2, y0 + 3]) {
+                    const row = fcRows.find(r => !r.isActual && r.date === y + '-12-31');
+                    if (!row) continue;
+                    const v = reportRateAt(row.rates, key);
+                    if (v === null || v === undefined || !isFinite(v)) continue;
+                    const name = (y === y0 || y === y0 + 3) ? (y + '年末') : (String(y) + '年');
+                    if (first) {
+                        const dCur = (v - cur) * 100;
+                        let s = `${name}${label}${wOf(dCur)}${Math.abs(dCur).toFixed(1)}bp至${v.toFixed(2)}%`;
+                        const pv = prevYearEndMA ? reportRateAt(prevYearEndMA, key) : null;
+                        if (pv !== null && pv !== undefined && isFinite(pv)) {
+                            const dY = (v - pv) * 100;
+                            s += `，全年${wOf(dY)}${Math.abs(dY).toFixed(1)}bp`;
+                        }
+                        segs.push(s);
+                        first = false;
+                    } else if (prevEnd !== null) {
+                        const d = (v - prevEnd) * 100;
+                        segs.push(`${name}${label}${wOf(d)}${Math.abs(d).toFixed(1)}bp至${v.toFixed(2)}%`);
+                    }
+                    prevEnd = v;
+                }
+                if (segs.length === 0) return null;
+                return segs.length === 1 ? segs[0] + '；' : segs[0] + '。' + segs.slice(1).join('，') + '；';
             }
+            const fcSeg10 = yearEndSegs('10Y', 'MA750');
+            const fcSegAvg = yearEndSegs('1-20Y', 'MA750前20年平均');
             // 地方债：10Y 与 30Y
             let lgLine = null;
             if (localgovStore) {
@@ -3915,17 +3948,19 @@
                     const l30M = safeDiffBp(reportRateAt(localgovStore.rates[li], '30Y'), reportRateAt(lgM, '30Y'));
                     const l30Q = safeDiffBp(reportRateAt(localgovStore.rates[li], '30Y'), reportRateAt(lgQ, '30Y'));
                     const l30Y = safeDiffBp(reportRateAt(localgovStore.rates[li], '30Y'), reportRateAt(lgY, '30Y'));
-                    lgLine = `3、地方政府债：10年期较上月末${move(l10M)}至${pct(reportRateAt(localgovStore.rates[li], '10Y'))}（较上季末${move(l10Q)}、较上年末${move(l10Y)}）；30年期较上月末${move(l30M)}至${pct(reportRateAt(localgovStore.rates[li], '30Y'))}（较上季末${move(l30Q)}、较上年末${move(l30Y)}）。`;
+                    lgLine = '3、地方政府债：\n'
+                        + `--10年期较上月末${move(l10M)}至${pct(reportRateAt(localgovStore.rates[li], '10Y'))}（较上季末${move(l10Q)}、较上年末${move(l10Y)}）；\n`
+                        + `--30年期较上月末${move(l30M)}至${pct(reportRateAt(localgovStore.rates[li], '30Y'))}（较上季末${move(l30Q)}、较上年末${move(l30Y)}）。`;
                 }
             }
             const lines = [];
             lines.push(`${yy(targetDate)}年${mm}月利率变动情况（截至 ${mdd}）：`);
-            lines.push(`1、国债即期：10年期较上月末${move(g10M)}至${pct(reportRateAt(govCur, '10Y'))}（较上季末${move(g10Q)}、较上年末${move(g10Y)}）；1-20年平均较上月末${move(gAM)}至${pct(reportRateAt(govCur, '1-20Y'))}（较上季末${move(gAQ)}、较上年末${move(gAY)}）；`);
-            if (yeParts.length > 0) {
-                lines.push(`2、国债MA750：1-20年平均较上月末${move(mAM)}至${pct(curMAAvg)}（较上季末${move(mAQ)}、较上年末${move(mAY)}）；基于${mdd}平推，${yeParts.join('，')}；`);
-            } else {
-                lines.push(`2、国债MA750：1-20年平均较上月末${move(mAM)}至${pct(curMAAvg)}（较上季末${move(mAQ)}、较上年末${move(mAY)}）；`);
-            }
+            lines.push('1、国债即期：');
+            lines.push(`--10年期较上月末${move(g10M)}至${pct(reportRateAt(govCur, '10Y'))}（较上季末${move(g10Q)}、较上年末${move(g10Y)}）；`);
+            lines.push(`--1-20年平均较上月末${move(gAM)}至${pct(reportRateAt(govCur, '1-20Y'))}（较上季末${move(gAQ)}、较上年末${move(gAY)}）；`);
+            lines.push('2、国债MA750：');
+            lines.push(`--10年期较上月末${move(m10M)}至${pct(curMA10)}（较上季末${move(m10Q)}、较上年末${move(m10Y)}）；` + (fcSeg10 ? `基于${mdd}平推，${fcSeg10}` : ''));
+            lines.push(`--1-20年平均较上月末${move(mAM)}至${pct(curMAAvg)}（较上季末${move(mAQ)}、较上年末${move(mAY)}）；` + (fcSegAvg ? `基于${mdd}平推，${fcSegAvg}` : ''));
             if (lgLine) lines.push(lgLine);
             return lines.join('\n');
             });
@@ -4116,6 +4151,11 @@
                     textHtml += `<div style="display:flex;align-items:flex-start;margin-top:7px;">`
                         + `<span style="flex:none;width:20px;height:20px;border-radius:50%;background:${c};color:#ffffff;font-size:12px;font-weight:700;line-height:20px;text-align:center;margin-right:8px;">${n + 1}</span>`
                         + `<span style="flex:1;font-size:13.5px;line-height:1.8;color:#1a2b44;">${emph(rest)}</span></div>`;
+                } else if (ln.indexOf('--') === 0) {
+                    // 子条目：缩进对齐编号圆圈右侧，正文字重
+                    textHtml += `<div style="display:flex;align-items:flex-start;margin-top:3px;">`
+                        + `<span style="flex:none;width:28px;"></span>`
+                        + `<span style="flex:1;font-size:13.5px;line-height:1.8;color:#1a2b44;">${emph(ln)}</span></div>`;
                 } else {
                     textHtml += `<div style="font-size:14.5px;font-weight:700;color:#0f2747;">${emph(ln)}</div>`;
                 }
