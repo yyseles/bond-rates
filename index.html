@@ -3852,7 +3852,7 @@
                             diffHtml = `<span class="diff-col ${cls}" style="font-size:11px;">${arrow}${Math.abs(diff).toFixed(1)}</span>`;
                         }
                     }
-                    // 较基准日（当前）累计
+                    // 较基准日（当前）累计：独立一行小字，避免与环比挤在同一行
                     let cumHtml = '';
                     if (fcBase && !row.isActual) {
                         const bv = reportRateAt(fcBase.rates, k);
@@ -3860,7 +3860,7 @@
                         if (cd !== null) {
                             const ccls = cd > 0 ? 'positive' : (cd < 0 ? 'negative' : 'flat');
                             const carrow = cd > 0 ? '↑' : (cd < 0 ? '↓' : '');
-                            cumHtml = `<span class="diff-col ${ccls}" style="font-size:10px;opacity:.75;">较当前${carrow}${Math.abs(cd).toFixed(1)}</span>`;
+                            cumHtml = `<div class="diff-col ${ccls}" style="font-size:10px;margin-top:1px;">较当前${carrow}${Math.abs(cd).toFixed(1)}</div>`;
                         }
                     }
                     html += `<td>${v.toFixed(4)} ${diffHtml}${cumHtml}</td>`;
@@ -4184,7 +4184,7 @@
                             diffHtml = ` <span style="color:${c};font-size:11px;font-weight:600;">${arrow}${Math.abs(d).toFixed(1)}</span>`;
                         }
                     }
-                    // 较基准日（当前）累计
+                    // 较基准日（当前）累计：独立一行小字，避免与环比挤在同一行
                     let cumHtml = '';
                     if (fcBase && !row.isActual && val !== null && val !== undefined) {
                         const bv = reportRateAt(fcBase.rates, k);
@@ -4192,7 +4192,7 @@
                         if (cd !== null) {
                             const c = cd > 0.001 ? '#c0392b' : (cd < -0.001 ? '#1e8449' : '#64748b');
                             const arrow = cd > 0.001 ? '↑' : (cd < -0.001 ? '↓' : '');
-                            cumHtml = ` <span style="color:${c};font-size:10px;font-weight:600;opacity:.8;">较当前${arrow}${Math.abs(cd).toFixed(1)}</span>`;
+                            cumHtml = `<div style="font-size:10px;color:${c};font-weight:600;margin-top:1px;">较当前${arrow}${Math.abs(cd).toFixed(1)}</div>`;
                         }
                     }
                     t2 += `<td style="${tdB}${fw}">${val !== null && val !== undefined ? val.toFixed(4) + diffHtml + cumHtml : '—'}</td>`;
