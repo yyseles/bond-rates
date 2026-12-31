@@ -1028,7 +1028,7 @@
                     <tbody id="cfcAnchorBody"></tbody>
                 </table>
             </div>
-            <div class="footnote">锚点 = 各年末的移动平均利率目标（%），预填值为基准日平推值；某格留空 = 该期限该年沿用平推值。期限推导：①期限线性插值 = 非锚点期限取相邻锚点目标值按期限插值；②变动平移 = 相邻锚点相对平推的变动量(bp)按期限插值后加到该期限平推值上（整行同加10bp时全曲线平行+10bp）；③变动比例 = 相邻锚点相对平推的变动比例(%)按期限插值后乘到该期限平推值上（整行同加10%时全曲线同比例）。</div>
+            <div class="footnote">锚点 = 各年末的移动平均利率目标（%），预填值为平推预测的该年末值（与上方季度末预测同口径，MA收敛后持平于基准日即期）；某格留空 = 该期限该年沿用平推年末值。期限推导：①期限线性插值 = 非锚点期限取相邻锚点目标值按期限插值；②变动平移 = 相邻锚点相对平推年末值的变动量(bp)按期限插值后加到该期限平推值上（整行同加10bp时全曲线平行+10bp）；③变动比例 = 相邻锚点相对平推年末值的变动比例(%)按期限插值后乘到该期限平推值上（整行同加10%时全曲线同比例）。</div>
             <div class="table-wrap sticky-table" id="cfcTableWrap">
                 <table>
                     <thead>
@@ -2458,7 +2458,8 @@
         let cfcTermMode = 'level';
         let cfcAnchors = {};        // { 'YYYY': { 1: v, 5: v, ... } } 仅存用户输入，空=平推
         let cfcPathMap = {};        // 日期 -> 全期限利率（自定义路径下的 MA 水平）
-        let cfcBaseMA = null;       // 基准日移动平均（平推基线）
+        let cfcBaseMA = null;       // 基准日移动平均（实际行）
+        let cfcFlatYearEnd = {};    // 年份 -> 平推预测的该年末全期限值（锚点默认值与变动基准）
         let cfcBaseYear = null;
         let cfcInited = false;
         const CFC_ANCHOR_TERMS = [1, 5, 10, 15, 20, 30, 50];
@@ -2505,36 +2506,62 @@
             return null;
         }
 
-        // 某年末的全期限锚点值：用户输入优先，缺省回退平推值
+        // 某年末的全期限锚点值：用户输入优先，缺省回退平推年末值；变动(bp/%)以平推年末值为基准
         function cfcResolveYearAnchors(y) {
+            const P = cfcFlatYearEnd[y] || cfcBaseMA;
             const av = {};
             for (const at of CFC_ANCHOR_TERMS) {
                 let v = cfcAnchors[y] ? sanitizeRate(cfcAnchors[y][at]) : null;
-                if (v === null && cfcBaseMA) v = sanitizeRate(cfcBaseMA[at + 'Y']);
+                if (v === null && P) v = sanitizeRate(P[at + 'Y']);
                 av[at] = v;
             }
             const full = {};
-            if (cfcBaseMA) {
+            if (P) {
                 for (const t of allTerms) {
-                    full[t] = sanitizeRate(cfcTermValue(parseFloat(t), av, cfcTermMode, cfcBaseMA));
+                    full[t] = sanitizeRate(cfcTermValue(parseFloat(t), av, cfcTermMode, P));
                 }
             }
             return full;
         }
 
-        // 生成基准日次日 → 基准年+10 年末的逐日路径
+        // 与现有平推预测相同的数学：未来第 d 个交易日 MA = (历史尾部窗口和 + d×基准日即期) / period
+        function cfcCalcFlatMA(refDate, period, datesList) {
+            ensureMAPrefixSums();
+            const refIdx = dataStore.dates.indexOf(refDate);
+            if (refIdx === -1) return {};
+            const refRates = dataStore.rates[refIdx];
+            const totalHist = refIdx + 1;
+            const map = {};
+            for (const fDate of datesList) {
+                const d = businessDaysBetween(refDate, fDate);
+                let histCount = period - d;
+                if (histCount < 0) histCount = 0;
+                const actualHistCount = Math.min(histCount, totalHist);
+                const a = totalHist - actualHistCount;
+                const b = totalHist;
+                const { count: usedHistCount, sums } = maWindow(a, b);
+                const predCount = period - usedHistCount;
+                const rates = {};
+                for (const t of allTerms) {
+                    const refVal = sanitizeRate(refRates[t]);
+                    rates[t] = refVal !== null ? sanitizeRate((sums[t] + predCount * refVal) / period) : null;
+                }
+                map[fDate] = rates;
+            }
+            return map;
+        }
+
+        // 生成基准日次日 → 基准年+10 年末的逐日路径（默认与平推预测一致，锚点编辑后按模式偏移）
         function cfcBuildPath() {
             cfcPathMap = {};
             cfcBaseMA = null;
+            cfcFlatYearEnd = {};
             const refDate = cfcGetRefDate();
             if (!dataStore || !dataStore.dates || dataStore.dates.length === 0 || !refDate) return;
             cfcBaseMA = calc750MAForDate(refDate, cfcPeriod);
             if (!cfcBaseMA) return;
             cfcBaseYear = parseInt(refDate.slice(0, 4), 10);
             const endYear = cfcBaseYear + 10;
-
-            const yearAnchors = {};
-            for (let y = cfcBaseYear + 1; y <= endYear; y++) yearAnchors[y] = cfcResolveYearAnchors(y);
 
             // 交易日序列
             const start = new Date(refDate + 'T00:00:00Z');
@@ -2548,6 +2575,21 @@
                 cur.setUTCDate(cur.getUTCDate() + 1);
                 safety++;
             }
+
+            // 平推基线（与现有平推预测同口径）+ 各年末平推值
+            const flatMap = cfcCalcFlatMA(refDate, cfcPeriod, datesList);
+            for (let y = cfcBaseYear; y <= endYear; y++) {
+                let last = null;
+                for (const ds of datesList) {
+                    if (ds.slice(0, 4) === String(y)) last = ds;   // datesList 升序，取该年最后一个交易日
+                }
+                if (last) cfcFlatYearEnd[y] = flatMap[last];
+                else if (y === cfcBaseYear) cfcFlatYearEnd[y] = cfcBaseMA;   // 基准日即年末最后交易日
+            }
+
+            const yearAnchors = {};
+            for (let y = cfcBaseYear + 1; y <= endYear; y++) yearAnchors[y] = cfcResolveYearAnchors(y);
+
             const yearCounts = {}, yearPos = {};
             for (const ds of datesList) {
                 const y = ds.slice(0, 4);
@@ -2559,10 +2601,11 @@
                 const rates = {};
                 if (y <= cfcBaseYear) {
                     // 基准日至当年末的零头段：平推
-                    for (const t of allTerms) rates[t] = sanitizeRate(cfcBaseMA[t]);
+                    const fr = flatMap[ds];
+                    for (const t of allTerms) rates[t] = fr ? sanitizeRate(fr[t]) : sanitizeRate(cfcBaseMA[t]);
                 } else {
                     const aCur = yearAnchors[y];
-                    const aPrev = (y === cfcBaseYear + 1) ? cfcBaseMA : yearAnchors[y - 1];
+                    const aPrev = (y === cfcBaseYear + 1) ? (cfcFlatYearEnd[cfcBaseYear] || cfcBaseMA) : yearAnchors[y - 1];
                     for (const t of allTerms) {
                         const c0 = sanitizeRate(aCur[t]);
                         const p0 = sanitizeRate(aPrev[t]);
@@ -2683,7 +2726,8 @@
                 html += '<tr><td><strong>' + y + '年末</strong></td>';
                 for (const at of CFC_ANCHOR_TERMS) {
                     const userV = cfcAnchors[y] ? cfcAnchors[y][at] : undefined;
-                    const defV = sanitizeRate(cfcBaseMA[at + 'Y']);
+                    const pe = cfcFlatYearEnd[y];
+                    const defV = pe ? sanitizeRate(pe[at + 'Y']) : null;
                     const shown = (userV !== undefined && userV !== null && isFinite(userV)) ? userV : (defV !== null ? defV.toFixed(4) : '');
                     html += '<td><input type="number" step="0.0001" style="width:76px;text-align:right;padding:2px 4px;font-size:12px;border:1px solid #d7e0ec;border-radius:4px;" data-year="' + y + '" data-term="' + at + '" value="' + shown + '"></td>';
                 }
@@ -2697,7 +2741,7 @@
             const badge = document.getElementById('cfcBadge');
             if (badge) badge.textContent = 'MA' + cfcPeriod + ' · ' + CFC_TERM_MODE_NAMES[cfcTermMode] + ' · ' + CFC_MODE_NAMES[cfcPathMode] + ' · ' + (refDate || '') + ' 起 10年';
             const foot = document.getElementById('cfcFootnote');
-            if (foot) foot.textContent = '实际行（蓝色）为基准日 ' + (refDate || '') + ' 的MA' + cfcPeriod + '值；之后为自定义路径下的' + cfcPeriod + '日移动平均水平 ｜ 背景色按列独立着色，箭头为较上一行变动(bp)';
+            if (foot) foot.textContent = '实际行（蓝色）为基准日 ' + (refDate || '') + ' 的MA' + cfcPeriod + '值；未编辑锚点时各年末与上方平推预测一致，年内路径按所选模式过渡 ｜ 背景色按列独立着色，箭头为较上一行变动(bp)';
             const warn = document.getElementById('cfcCoverageWarn');
             if (warn) {
                 const n = cfcBaseYear ? forecastCoverageNotice(cfcBaseYear + 10) : '';
