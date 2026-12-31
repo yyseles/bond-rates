@@ -978,6 +978,73 @@
                 <div class="footnote">选定日期各期限的即期曲线 vs 各周期移动平均曲线</div>
             </div>
         </div>
+
+        <!-- 第五行：年末目标预测（自定义路径） -->
+        <div class="card section-anchor" id="customFcSection" style="margin-top:20px;">
+            <div class="card-title">
+                <span>🎯 年末目标预测（自定义路径）</span>
+                <span class="badge" id="cfcBadge">MA750 · 两端平均</span>
+                <button class="btn-download" id="cfcDownloadBtn" style="font-size:11px;padding:3px 12px;">📥 导出XLSX</button>
+                <div class="date-selector">
+                    <label for="cfcPeriodSelect" style="font-size:13px;font-weight:400;">周期：</label>
+                    <select id="cfcPeriodSelect">
+                        <option value="250">250日 (1年)</option>
+                        <option value="500">500日 (2年)</option>
+                        <option value="750" selected>750日 (3年)</option>
+                        <option value="2500">2500日 (10年)</option>
+                    </select>
+                    <label style="font-size:13px;font-weight:400;">基准日：</label>
+                    <span class="ymd-wrap">
+                        <select id="cfcYearSel" class="disc-ymd"></select><span class="disc-sep">年</span>
+                        <select id="cfcMonthSel" class="disc-ymd"></select><span class="disc-sep">月</span>
+                        <select id="cfcDaySel" class="disc-ymd"></select><span class="disc-sep">日</span>
+                    </span>
+                </div>
+            </div>
+            <div class="ma-controls">
+                <label>年内路径：</label>
+                <select id="cfcPathMode">
+                    <option value="flat">全年恒定（取当年末锚点值）</option>
+                    <option value="avg" selected>两端平均（上年末与当年末均值）</option>
+                    <option value="linear">线性插值（上年末 → 当年末）</option>
+                </select>
+                <label style="margin-left:12px;">期限推导：</label>
+                <select id="cfcTermMode">
+                    <option value="level" selected>期限线性插值（锚点水平插值）</option>
+                    <option value="shift">变动平移（锚点变动bp施加于平推）</option>
+                    <option value="pct">变动比例（锚点变动%施加于平推）</option>
+                </select>
+                <button class="ma-period-btn" id="cfcResetBtn" style="margin-left:12px;">↺ 重置为平推</button>
+            </div>
+            <div class="table-wrap sticky-table" id="cfcAnchorWrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>年末锚点（可编辑）</th>
+                            <th>1Y</th><th>5Y</th><th>10Y</th><th>15Y</th>
+                            <th>20Y</th><th>30Y</th><th>50Y</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cfcAnchorBody"></tbody>
+                </table>
+            </div>
+            <div class="footnote">锚点 = 各年末的移动平均利率目标（%），预填值为基准日平推值；某格留空 = 该期限该年沿用平推值。期限推导：①期限线性插值 = 非锚点期限取相邻锚点目标值按期限插值；②变动平移 = 相邻锚点相对平推的变动量(bp)按期限插值后加到该期限平推值上（整行同加10bp时全曲线平行+10bp）；③变动比例 = 相邻锚点相对平推的变动比例(%)按期限插值后乘到该期限平推值上（整行同加10%时全曲线同比例）。</div>
+            <div class="table-wrap sticky-table" id="cfcTableWrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>日期</th>
+                            <th>1Y</th><th>5Y</th><th>10Y</th><th>15Y</th>
+                            <th>20Y</th><th>30Y</th><th>50Y</th>
+                            <th>1-10Y</th><th>1-20Y</th><th>21-40Y</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cfcBody"></tbody>
+                </table>
+            </div>
+            <div class="footnote" id="cfcFootnote"></div>
+            <div class="footnote" id="cfcCoverageWarn" style="display:none;color:#b9770e;font-weight:600;"></div>
+        </div>
         </div><!-- /view-detail -->
         <!-- 折现率曲线视图 -->
         <div class="view-discount" id="viewDiscount" style="display:none;">
@@ -2377,6 +2444,359 @@
                 playIndex = 0;
             }
             stopPlayback();
+        }
+
+        // ================================================================
+        // 年末目标预测（自定义路径）—— 独立功能板块
+        // 思路：以基准日移动平均为平推基线 A0；用户为未来 10 个年末
+        // （锚点期限 1/5/10/15/20/30/50Y）自定义目标值，其余期限按相邻
+        // 锚点期限线性插值；年内逐日路径三种模式（恒定/两端平均/线性）。
+        // ================================================================
+        let cfcPeriod = 750;
+        let cfcRefDate = null;
+        let cfcPathMode = 'avg';
+        let cfcTermMode = 'level';
+        let cfcAnchors = {};        // { 'YYYY': { 1: v, 5: v, ... } } 仅存用户输入，空=平推
+        let cfcPathMap = {};        // 日期 -> 全期限利率（自定义路径下的 MA 水平）
+        let cfcBaseMA = null;       // 基准日移动平均（平推基线）
+        let cfcBaseYear = null;
+        let cfcInited = false;
+        const CFC_ANCHOR_TERMS = [1, 5, 10, 15, 20, 30, 50];
+        const CFC_KEYS = ['1Y', '5Y', '10Y', '15Y', '20Y', '30Y', '50Y', '1-10Y', '1-20Y', '21-40Y'];
+        const CFC_MODE_NAMES = { flat: '全年恒定', avg: '两端平均', linear: '线性插值' };
+        const CFC_TERM_MODE_NAMES = { level: '期限线性插值', shift: '变动平移(bp)', pct: '变动比例(%)' };
+
+        function cfcGetRefDate() {
+            return cfcRefDate || (dataStore && dataStore.latestDate) || null;
+        }
+
+        // 非锚点期限推导：level=按期限线性插值锚点水平；shift=锚点变动量(bp)插值后加到自身平推值；pct=锚点变动比例(%)插值后乘到自身平推值
+        function cfcTermValue(termNum, av, mode, baseMA) {
+            const pv = t => baseMA ? sanitizeRate(baseMA[t + 'Y']) : null;
+            if (av[termNum] !== undefined && av[termNum] !== null) return av[termNum];
+            if (termNum <= 1) return av[1];
+            if (termNum >= 50) return av[50];
+            for (let i = 0; i < CFC_ANCHOR_TERMS.length - 1; i++) {
+                const a = CFC_ANCHOR_TERMS[i], b = CFC_ANCHOR_TERMS[i + 1];
+                if (termNum > a && termNum < b) {
+                    const va = av[a], vb = av[b];
+                    const w = (termNum - a) / (b - a);
+                    const levelFallback = () => {
+                        if (va === null && vb === null) return null;
+                        if (va === null) return vb;
+                        if (vb === null) return va;
+                        return va + (vb - va) * w;
+                    };
+                    if (mode === 'shift' || mode === 'pct') {
+                        const pa = pv(a), pb = pv(b), pt = pv(termNum);
+                        if (pa === null || pb === null || va === null || vb === null ||
+                            (mode === 'pct' && (pa <= 0 || pb <= 0))) return levelFallback();
+                        if (mode === 'shift') {
+                            const s = (va - pa) + ((vb - pb) - (va - pa)) * w;
+                            return pt === null ? levelFallback() : pt + s;
+                        } else {
+                            const r = (va / pa - 1) + ((vb / pb - 1) - (va / pa - 1)) * w;
+                            return (pt === null || pt <= 0) ? levelFallback() : pt * (1 + r);
+                        }
+                    }
+                    return levelFallback();
+                }
+            }
+            return null;
+        }
+
+        // 某年末的全期限锚点值：用户输入优先，缺省回退平推值
+        function cfcResolveYearAnchors(y) {
+            const av = {};
+            for (const at of CFC_ANCHOR_TERMS) {
+                let v = cfcAnchors[y] ? sanitizeRate(cfcAnchors[y][at]) : null;
+                if (v === null && cfcBaseMA) v = sanitizeRate(cfcBaseMA[at + 'Y']);
+                av[at] = v;
+            }
+            const full = {};
+            if (cfcBaseMA) {
+                for (const t of allTerms) {
+                    full[t] = sanitizeRate(cfcTermValue(parseFloat(t), av, cfcTermMode, cfcBaseMA));
+                }
+            }
+            return full;
+        }
+
+        // 生成基准日次日 → 基准年+10 年末的逐日路径
+        function cfcBuildPath() {
+            cfcPathMap = {};
+            cfcBaseMA = null;
+            const refDate = cfcGetRefDate();
+            if (!dataStore || !dataStore.dates || dataStore.dates.length === 0 || !refDate) return;
+            cfcBaseMA = calc750MAForDate(refDate, cfcPeriod);
+            if (!cfcBaseMA) return;
+            cfcBaseYear = parseInt(refDate.slice(0, 4), 10);
+            const endYear = cfcBaseYear + 10;
+
+            const yearAnchors = {};
+            for (let y = cfcBaseYear + 1; y <= endYear; y++) yearAnchors[y] = cfcResolveYearAnchors(y);
+
+            // 交易日序列
+            const start = new Date(refDate + 'T00:00:00Z');
+            start.setUTCDate(start.getUTCDate() + 1);
+            const end = new Date(Date.UTC(endYear, 11, 31));
+            const datesList = [];
+            let cur = new Date(start), safety = 0;
+            while (cur <= end && safety < 6000) {
+                const ds = cur.toISOString().slice(0, 10);
+                if (isTradingDay(ds)) datesList.push(ds);
+                cur.setUTCDate(cur.getUTCDate() + 1);
+                safety++;
+            }
+            const yearCounts = {}, yearPos = {};
+            for (const ds of datesList) {
+                const y = ds.slice(0, 4);
+                yearCounts[y] = (yearCounts[y] || 0) + 1;
+                yearPos[ds] = yearCounts[y];
+            }
+            for (const ds of datesList) {
+                const y = parseInt(ds.slice(0, 4), 10);
+                const rates = {};
+                if (y <= cfcBaseYear) {
+                    // 基准日至当年末的零头段：平推
+                    for (const t of allTerms) rates[t] = sanitizeRate(cfcBaseMA[t]);
+                } else {
+                    const aCur = yearAnchors[y];
+                    const aPrev = (y === cfcBaseYear + 1) ? cfcBaseMA : yearAnchors[y - 1];
+                    for (const t of allTerms) {
+                        const c0 = sanitizeRate(aCur[t]);
+                        const p0 = sanitizeRate(aPrev[t]);
+                        let v = null;
+                        if (cfcPathMode === 'flat') {
+                            v = c0;
+                        } else if (c0 !== null && p0 !== null) {
+                            if (cfcPathMode === 'avg') {
+                                v = (p0 + c0) / 2;
+                            } else {
+                                const total = yearCounts[y] || 1;
+                                const prog = total > 1 ? (yearPos[ds] - 1) / (total - 1) : 1;
+                                v = p0 + (c0 - p0) * prog;
+                            }
+                        } else {
+                            v = (c0 !== null) ? c0 : p0;
+                        }
+                        rates[t] = v !== null ? sanitizeRate(v) : null;
+                    }
+                }
+                cfcPathMap[ds] = rates;
+            }
+        }
+
+        // 季度末汇总行（含基准日实际行）
+        function cfcBuildQuarterRows() {
+            const refDate = cfcGetRefDate();
+            if (!refDate || !cfcBaseMA) return { keys: CFC_KEYS, rowData: [] };
+            const endYear = cfcBaseYear + 10;
+            const quarterEnds = [];
+            for (let y = cfcBaseYear; y <= endYear; y++) {
+                for (let m = 2; m <= 11; m += 3) {
+                    const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+                    const dateStr = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
+                    if (dateStr > refDate) quarterEnds.push(dateStr);
+                }
+            }
+            quarterEnds.sort();
+            function cfcClosest(target) {
+                if (cfcPathMap[target]) return cfcPathMap[target];
+                let d = new Date(target + 'T00:00:00Z');
+                for (let i = 0; i < 10; i++) {
+                    d.setUTCDate(d.getUTCDate() - 1);
+                    const s = d.toISOString().slice(0, 10);
+                    if (cfcPathMap[s]) return cfcPathMap[s];
+                }
+                return null;
+            }
+            const rowData = [];
+            rowData.push({ date: refDate, rates: getKeyRates(cfcBaseMA), fullRates: cfcBaseMA, isActual: true });
+            for (const q of quarterEnds) {
+                const rates = cfcClosest(q);
+                if (!rates) continue;
+                rowData.push({ date: q, rates: getKeyRates(rates), fullRates: rates, isActual: false });
+            }
+            return { keys: CFC_KEYS, rowData };
+        }
+
+        function cfcRenderTable() {
+            const tbody = document.getElementById('cfcBody');
+            if (!tbody) return;
+            const { keys, rowData } = cfcBuildQuarterRows();
+            const colMinMax = {};
+            for (const k of keys) {
+                const vals = rowData.map(r => r.rates[k]).filter(v => v !== null && v !== undefined && isFinite(v));
+                colMinMax[k] = vals.length > 0 ? { min: Math.min(...vals), max: Math.max(...vals) } : { min: 0, max: 1 };
+            }
+            let html = '';
+            for (let rowIdx = 0; rowIdx < rowData.length; rowIdx++) {
+                const row = rowData[rowIdx];
+                html += `<tr class="${row.isActual ? 'actual-row' : ''}">`;
+                html += '<td><strong>' + row.date + '</strong></td>';
+                for (const k of keys) {
+                    const val = row.rates[k];
+                    if (val !== null && val !== undefined && isFinite(val)) {
+                        const { min, max } = colMinMax[k];
+                        const range = max - min || 1;
+                        const norm = (val - min) / range;
+                        const hue = Math.round(120 * (1 - norm));
+                        const sat = 35 + Math.round(15 * (1 - Math.abs(norm - 0.5) * 2));
+                        const bgColor = `hsl(${hue}, ${sat}%, 90%)`;
+                        let trendHtml = '';
+                        if (rowIdx > 0) {
+                            const prevVal = rowData[rowIdx - 1].rates[k];
+                            if (prevVal !== null && prevVal !== undefined && isFinite(prevVal)) {
+                                const diff = (val - prevVal) * 100;
+                                if (Math.abs(diff) >= 0.1) {
+                                    const arrow = diff > 0 ? '↑' : '↓';
+                                    const cls = diff > 0 ? 'positive' : 'negative';
+                                    const sign = diff > 0 ? '+' : '';
+                                    trendHtml = ` <span class="diff-col ${cls}" style="font-size:11px;">${arrow}${sign}${diff.toFixed(1)}</span>`;
+                                } else {
+                                    trendHtml = ` <span class="diff-col flat" style="font-size:11px;">→</span>`;
+                                }
+                            }
+                        }
+                        html += `<td style="background-color:${bgColor};">${val.toFixed(4)}${trendHtml}</td>`;
+                    } else {
+                        html += '<td>—</td>';
+                    }
+                }
+                html += '</tr>';
+            }
+            tbody.innerHTML = html;
+            const wrap = document.getElementById('cfcTableWrap');
+            if (wrap) {
+                if (rowData.length > 12) wrap.classList.add('scrollable-y');
+                else wrap.classList.remove('scrollable-y');
+            }
+        }
+
+        function cfcRenderAnchors() {
+            const tbody = document.getElementById('cfcAnchorBody');
+            if (!tbody) return;
+            if (!cfcBaseMA) { tbody.innerHTML = ''; return; }
+            let html = '';
+            for (let y = cfcBaseYear + 1; y <= cfcBaseYear + 10; y++) {
+                html += '<tr><td><strong>' + y + '年末</strong></td>';
+                for (const at of CFC_ANCHOR_TERMS) {
+                    const userV = cfcAnchors[y] ? cfcAnchors[y][at] : undefined;
+                    const defV = sanitizeRate(cfcBaseMA[at + 'Y']);
+                    const shown = (userV !== undefined && userV !== null && isFinite(userV)) ? userV : (defV !== null ? defV.toFixed(4) : '');
+                    html += '<td><input type="number" step="0.0001" style="width:76px;text-align:right;padding:2px 4px;font-size:12px;border:1px solid #d7e0ec;border-radius:4px;" data-year="' + y + '" data-term="' + at + '" value="' + shown + '"></td>';
+                }
+                html += '</tr>';
+            }
+            tbody.innerHTML = html;
+        }
+
+        function cfcUpdateBadge() {
+            const refDate = cfcGetRefDate();
+            const badge = document.getElementById('cfcBadge');
+            if (badge) badge.textContent = 'MA' + cfcPeriod + ' · ' + CFC_TERM_MODE_NAMES[cfcTermMode] + ' · ' + CFC_MODE_NAMES[cfcPathMode] + ' · ' + (refDate || '') + ' 起 10年';
+            const foot = document.getElementById('cfcFootnote');
+            if (foot) foot.textContent = '实际行（蓝色）为基准日 ' + (refDate || '') + ' 的MA' + cfcPeriod + '值；之后为自定义路径下的' + cfcPeriod + '日移动平均水平 ｜ 背景色按列独立着色，箭头为较上一行变动(bp)';
+            const warn = document.getElementById('cfcCoverageWarn');
+            if (warn) {
+                const n = cfcBaseYear ? forecastCoverageNotice(cfcBaseYear + 10) : '';
+                warn.textContent = n;
+                warn.style.display = n ? '' : 'none';
+            }
+        }
+
+        function refreshCustomFc(forceReset) {
+            if (!dataStore || !dataStore.dates || dataStore.dates.length === 0) return;
+            if (!cfcInited) { cfcInitEvents(); cfcInited = true; }
+            if (forceReset) { cfcAnchors = {}; cfcRefDate = null; }
+            if (!cfcRefDate || cfcRefDate > dataStore.latestDate) cfcRefDate = dataStore.latestDate;
+            monSyncYMD('cfc', cfcGetRefDate());
+            cfcBuildPath();
+            cfcRenderAnchors();
+            cfcRenderTable();
+            cfcUpdateBadge();
+        }
+
+        function cfcInitEvents() {
+            const perSel = document.getElementById('cfcPeriodSelect');
+            if (perSel) perSel.addEventListener('change', function() {
+                cfcPeriod = parseInt(this.value, 10) || 750;
+                cfcBuildPath(); cfcRenderAnchors(); cfcRenderTable(); cfcUpdateBadge();
+            });
+            const modeSel = document.getElementById('cfcPathMode');
+            if (modeSel) modeSel.addEventListener('change', function() {
+                cfcPathMode = this.value;
+                cfcBuildPath(); cfcRenderTable(); cfcUpdateBadge();
+            });
+            const termModeSel = document.getElementById('cfcTermMode');
+            if (termModeSel) termModeSel.addEventListener('change', function() {
+                cfcTermMode = this.value;
+                cfcBuildPath(); cfcRenderTable(); cfcUpdateBadge();
+            });
+            bindMonYMD('cfc', function(dt) {
+                if (!dt) return;
+                cfcRefDate = dt;
+                cfcBuildPath(); cfcRenderTable(); cfcUpdateBadge();
+            });
+            const aBody = document.getElementById('cfcAnchorBody');
+            if (aBody) aBody.addEventListener('change', function(e) {
+                const inp = e.target;
+                if (!inp || !inp.dataset || !inp.dataset.year) return;
+                const y = inp.dataset.year, t = parseFloat(inp.dataset.term);
+                const raw = parseFloat(inp.value);
+                if (!cfcAnchors[y]) cfcAnchors[y] = {};
+                if (inp.value === '' || !isFinite(raw)) delete cfcAnchors[y][t];
+                else cfcAnchors[y][t] = raw;
+                cfcBuildPath(); cfcRenderTable(); cfcUpdateBadge();
+            });
+            const resetBtn = document.getElementById('cfcResetBtn');
+            if (resetBtn) resetBtn.addEventListener('click', function() {
+                cfcAnchors = {};
+                cfcBuildPath(); cfcRenderAnchors(); cfcRenderTable(); cfcUpdateBadge();
+            });
+            const dlBtn = document.getElementById('cfcDownloadBtn');
+            if (dlBtn) dlBtn.addEventListener('click', cfcDownloadExcel);
+        }
+
+        function cfcDownloadExcel() {
+            if (!cfcBaseMA) {
+                alert('暂无数据可导出。');
+                return;
+            }
+            const refDate = cfcGetRefDate();
+            const { keys, rowData } = cfcBuildQuarterRows();
+            const bondLabel = bondNames[currentBondType] || '';
+            const wb = XLSX.utils.book_new();
+            // Sheet1：季度末汇总表
+            const rows1 = [['年末目标预测 · 季度末汇总（MA' + cfcPeriod + '，' + CFC_TERM_MODE_NAMES[cfcTermMode] + '，' + CFC_MODE_NAMES[cfcPathMode] + '，基准日 ' + refDate + '）'], ['日期', '类型', ...keys]];
+            for (const r of rowData) {
+                rows1.push([r.date, r.isActual ? '实际(基准日)' : '预测', ...keys.map(k => {
+                    const v = r.rates[k];
+                    return (v !== null && v !== undefined && isFinite(v)) ? v.toFixed(4) : '';
+                })]);
+            }
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows1), '季度末汇总');
+            // Sheet2：未来十年全期限日度路径（1-50Y）
+            const fullTerms = (allTerms && allTerms.length ? allTerms.slice() : [])
+                .sort((a, b) => parseFloat(a) - parseFloat(b));
+            if (fullTerms.length > 0) {
+                const rows2 = [['年末目标预测 · 全期限日度路径（1-50Y，MA' + cfcPeriod + '，' + CFC_TERM_MODE_NAMES[cfcTermMode] + '，' + CFC_MODE_NAMES[cfcPathMode] + '）'], ['日期', '类型', ...fullTerms]];
+                rows2.push([refDate, '实际(基准日)', ...fullTerms.map(t => {
+                    const v = sanitizeRate(cfcBaseMA[t]);
+                    return (v !== null && v !== undefined && isFinite(v)) ? v.toFixed(4) : '';
+                })]);
+                const allDates = Object.keys(cfcPathMap).sort();
+                for (const ds of allDates) {
+                    const fr = cfcPathMap[ds] || {};
+                    rows2.push([ds, '预测', ...fullTerms.map(t => {
+                        const v = sanitizeRate(fr[t]);
+                        return (v !== null && v !== undefined && isFinite(v)) ? v.toFixed(4) : '';
+                    })]);
+                }
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows2), '全期限日度路径');
+            }
+            XLSX.writeFile(wb, bondLabel + '_年末目标预测_MA' + cfcPeriod + '_' + (cfcBaseYear + 1) + '-' + (cfcBaseYear + 10) + '.xlsx');
         }
 
         // ================================================================
@@ -4916,6 +5336,7 @@
             renderMATimeSeriesChart();
             renderMACurveChart();
             updateHistoryViewToggle();
+            refreshCustomFc();
         }
 
         // 填充预测基准日选择器（750MA预测 + 季度末预测 共用）
@@ -5640,6 +6061,7 @@
             recalcForecastData();
             renderAll();
             updateBondTypeUI();
+            refreshCustomFc(true);
         }
 
         function updateHistoryViewToggle() {
