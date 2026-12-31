@@ -1004,9 +1004,9 @@
             <div class="ma-controls">
                 <label>年内路径：</label>
                 <select id="cfcPathMode">
-                    <option value="flat">全年恒定（取当年末锚点值）</option>
-                    <option value="avg" selected>两端平均（上年末与当年末均值）</option>
-                    <option value="linear">线性插值（上年末 → 当年末）</option>
+                    <option value="flat">全年恒定偏移（当年末目标 − 平推）</option>
+                    <option value="avg" selected>两端平均偏移（上年末与当年末偏移均值）</option>
+                    <option value="linear">线性过渡偏移（上年末 → 当年末）</option>
                 </select>
                 <label style="margin-left:12px;">期限推导：</label>
                 <select id="cfcTermMode">
@@ -2464,7 +2464,7 @@
         let cfcInited = false;
         const CFC_ANCHOR_TERMS = [1, 5, 10, 15, 20, 30, 50];
         const CFC_KEYS = ['1Y', '5Y', '10Y', '15Y', '20Y', '30Y', '50Y', '1-10Y', '1-20Y', '21-40Y'];
-        const CFC_MODE_NAMES = { flat: '全年恒定', avg: '两端平均', linear: '线性插值' };
+        const CFC_MODE_NAMES = { flat: '全年恒定偏移', avg: '两端平均偏移', linear: '线性过渡偏移' };
         const CFC_TERM_MODE_NAMES = { level: '期限线性插值', shift: '变动平移(bp)', pct: '变动比例(%)' };
 
         function cfcGetRefDate() {
@@ -2605,23 +2605,46 @@
                     for (const t of allTerms) rates[t] = fr ? sanitizeRate(fr[t]) : sanitizeRate(cfcBaseMA[t]);
                 } else {
                     const aCur = yearAnchors[y];
-                    const aPrev = (y === cfcBaseYear + 1) ? (cfcFlatYearEnd[cfcBaseYear] || cfcBaseMA) : yearAnchors[y - 1];
+                    const flatCur = cfcFlatYearEnd[y] || cfcBaseMA;
+                    const flatPrev = (y === cfcBaseYear + 1) ? (cfcFlatYearEnd[cfcBaseYear] || cfcBaseMA) : (cfcFlatYearEnd[y - 1] || cfcBaseMA);
+                    const aPrev = (y === cfcBaseYear + 1) ? flatPrev : yearAnchors[y - 1];
+                    const fr = flatMap[ds];
                     for (const t of allTerms) {
+                        const base = fr ? sanitizeRate(fr[t]) : null;
                         const c0 = sanitizeRate(aCur[t]);
                         const p0 = sanitizeRate(aPrev[t]);
+                        const fCur = sanitizeRate(flatCur[t]);
+                        const fPrev = sanitizeRate(flatPrev[t]);
                         let v = null;
-                        if (cfcPathMode === 'flat') {
-                            v = c0;
-                        } else if (c0 !== null && p0 !== null) {
-                            if (cfcPathMode === 'avg') {
-                                v = (p0 + c0) / 2;
+                        if (base !== null) {
+                            // 年末偏移量（锚点目标 − 平推年末），未编辑时为0 → 整表=平推
+                            const dCur = (c0 !== null && fCur !== null) ? c0 - fCur : 0;
+                            const dPrev = (p0 !== null && fPrev !== null) ? p0 - fPrev : 0;
+                            let dd;
+                            if (cfcPathMode === 'flat') {
+                                dd = dCur;
+                            } else if (cfcPathMode === 'avg') {
+                                dd = (dPrev + dCur) / 2;
                             } else {
                                 const total = yearCounts[y] || 1;
                                 const prog = total > 1 ? (yearPos[ds] - 1) / (total - 1) : 1;
-                                v = p0 + (c0 - p0) * prog;
+                                dd = dPrev + (dCur - dPrev) * prog;
                             }
+                            v = base + dd;
                         } else {
-                            v = (c0 !== null) ? c0 : p0;
+                            // 平推缺失时退回水平路径逻辑
+                            if (cfcPathMode === 'flat') {
+                                v = c0;
+                            } else if (c0 !== null && p0 !== null) {
+                                v = (cfcPathMode === 'avg') ? (p0 + c0) / 2
+                                    : (() => {
+                                        const total = yearCounts[y] || 1;
+                                        const prog = total > 1 ? (yearPos[ds] - 1) / (total - 1) : 1;
+                                        return p0 + (c0 - p0) * prog;
+                                    })();
+                            } else {
+                                v = (c0 !== null) ? c0 : p0;
+                            }
                         }
                         rates[t] = v !== null ? sanitizeRate(v) : null;
                     }
@@ -2741,7 +2764,7 @@
             const badge = document.getElementById('cfcBadge');
             if (badge) badge.textContent = 'MA' + cfcPeriod + ' · ' + CFC_TERM_MODE_NAMES[cfcTermMode] + ' · ' + CFC_MODE_NAMES[cfcPathMode] + ' · ' + (refDate || '') + ' 起 10年';
             const foot = document.getElementById('cfcFootnote');
-            if (foot) foot.textContent = '实际行（蓝色）为基准日 ' + (refDate || '') + ' 的MA' + cfcPeriod + '值；未编辑锚点时各年末与上方平推预测一致，年内路径按所选模式过渡 ｜ 背景色按列独立着色，箭头为较上一行变动(bp)';
+            if (foot) foot.textContent = '实际行（蓝色）为基准日 ' + (refDate || '') + ' 的MA' + cfcPeriod + '值；未编辑锚点时整表=平推预测，编辑后按年末相对平推的偏移量年内过渡 ｜ 背景色按列独立着色，箭头为较上一行变动(bp)';
             const warn = document.getElementById('cfcCoverageWarn');
             if (warn) {
                 const n = cfcBaseYear ? forecastCoverageNotice(cfcBaseYear + 10) : '';
